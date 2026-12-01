@@ -12,8 +12,9 @@ function section(text, start, end) {
   return text.slice(a, b);
 }
 function fixture() {
-  const rendered = [], statuses = [], replies = [];
+  const rendered = [], statuses = [], replies = [], forwarded = [];
   const ctx = {worker: {}, processReply: (meta, interim) => rendered.push({meta, interim}),
+    forwardCaption: (...args) => forwarded.push(args),
     status: text => statuses.push(text), document: {getElementById() {throw Error('Unexpected metadata-free render');}}};
   vm.createContext(ctx);
   vm.runInContext(section(source, 'worker.onmessage = function (e)', '\r\n\t\t\t};') + '\n};', ctx);
@@ -26,7 +27,7 @@ function fixture() {
     await w.handleTranslationMessage({data:['translate', 'en', 'fr', [meta[kind]], structuredClone(meta), kind === 'interm']});
     ctx.worker.onmessage({data:replies.at(-1)});
   }
-  return {ctx, w, rendered, statuses, replies, deliver};
+  return {ctx, w, rendered, statuses, replies, forwarded, deliver};
 }
 for (const kind of ['final', 'interm']) {
   test(`failed local ${kind} returns unchanged original metadata through normal renderer`, async () => {
@@ -37,6 +38,7 @@ for (const kind of ['final', 'interm']) {
     assert.equal(h.replies[0][1], '');
     assert.deepEqual(h.rendered, [{meta, interim:kind === 'interm'}]);
     assert.match(h.statuses[0], /original captions/);
+    assert.deepEqual(h.forwarded, []);
   });
   test(`successful local ${kind} still renders translation`, async () => {
     const h = fixture(); await h.deliver({[kind]:'Original', id:8}, kind, ['Traduit']);
