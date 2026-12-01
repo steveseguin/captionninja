@@ -129,6 +129,8 @@ Use your existing button and translated OBS Browser Source. Each finished transl
 
 Connect again after the Browser Source reloads. Captions completed while Streamer.bot is disconnected are skipped. For single-caption output, remove `&context` and `&fullcontext` from this overlay.
 
+To post what you said in your own language while showing the translation in OBS, open **Post caption to Twitch** in Streamer.bot. Edit the **Send Message to Channel** sub-action and change its message from `%caption%` to `%originalCaption%`.
+
 To use your own Streamer.bot action, put its name in `streamerbot-action`. The translated text is available as `%caption%`.
 
 ## Streamer.bot setup

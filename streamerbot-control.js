@@ -229,12 +229,13 @@ function setupCaptionForwarding(actionName, port, targetLanguage, useContext) {
   };
   window.addEventListener('pagehide', function() { stop('Disconnected.'); });
 
-  return function(text) {
+  return function(text, originalText = '') {
     if (!actionId || !socket || socket.readyState !== WebSocket.OPEN) return;
     const caption = text.replace(/\s+/g, ' ').trim();
     if (!caption) return;
+    const originalCaption = originalText.replace(/\s+/g, ' ').trim();
     socket.send(JSON.stringify({
-      request: 'DoAction', action: {id: actionId}, args: {caption}, id: 'caption-post-' + (++requestId)
+      request: 'DoAction', action: {id: actionId}, args: {caption, originalCaption}, id: 'caption-post-' + (++requestId)
     }));
   };
 }

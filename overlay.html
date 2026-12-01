@@ -777,9 +777,10 @@
 						if (!meta){
 							document.getElementById("output").innerText = translation;
 						} else if (meta.final){
+							const originalCaption = meta.final;
 							meta.final = translation;
 							processReply(meta, interm);
-							if (forwardCaption && !isInterim) forwardCaption(translation);
+							if (forwardCaption && !isInterim) forwardCaption(translation, originalCaption);
 						} else if (meta.interm){
 							meta.interm = translation;
 							processReply(meta, interm);
@@ -815,9 +816,10 @@
 					if (!e.data[2]){
 						document.getElementById("output").innerText = e.data[1].join("<br /><br />");
 					} else if (e.data[2].final){
+						const originalCaption = e.data[2].final;
 						e.data[2].final = e.data[1].join("<br /><br />");
 						processReply(e.data[2], (e.data[3]||false));
-						if (forwardCaption && !e.data[3]) forwardCaption(e.data[1].join(" "));
+						if (forwardCaption && !e.data[3]) forwardCaption(e.data[1].join(" "), originalCaption);
 					} else if (e.data[2].interm){
 						e.data[2].interm = e.data[1].join("<br /><br />");
 						processReply(e.data[2], (e.data[3]||false));
