@@ -11,9 +11,11 @@ function section(text, start, end) {
   assert.ok(a >= 0 && b > a, `Missing source section: ${start}`);
   return text.slice(a, b);
 }
+const currentGeneration = 3;
 function fixture() {
   const rendered = [], statuses = [], replies = [], forwarded = [];
-  const ctx = {worker: {}, processReply: (meta, interim) => rendered.push({meta, interim}),
+  // The isolated handler shares the current generation with the overlay.
+  const ctx = {overlayClearGeneration: currentGeneration, worker: {}, processReply: (meta, interim) => rendered.push({meta, interim}),
     forwardCaption: (...args) => forwarded.push(args),
     status: text => statuses.push(text), document: {getElementById() {throw Error('Unexpected metadata-free render');}}};
   vm.createContext(ctx);
@@ -32,7 +34,7 @@ function fixture() {
 for (const kind of ['final', 'interm']) {
   test(`failed local ${kind} returns unchanged original metadata through normal renderer`, async () => {
     const h = fixture();
-    const meta = {[kind]:'Original 日本語 caption', id:7, label:'Speaker', ln:'en', _overlayClearGeneration:3,
+    const meta = {[kind]:'Original 日本語 caption', id:7, label:'Speaker', ln:'en', _overlayClearGeneration:currentGeneration,
       [kind === 'final' ? 'originalFinal' : 'originalInterm']:'Original 日本語 caption'};
     await h.deliver(meta, kind);
     assert.equal(h.replies[0][1], '');
