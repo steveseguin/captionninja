@@ -185,6 +185,10 @@ Caption.Ninja can read captions aloud using browser/system TTS or the tts.rocks 
 - Pop‑out TTS window (tts.rocks bridge): add `&ttspopout=1` to auto‑open, or go directly:
   - `tts.rocks/caption-bridge.html?room=abc123&tts=en-US&ttsprovider=kokoro`
 
+**OpenAI speech cutoff (January 6, 2027):** OpenAI is retiring [TTS-1, TTS-1 HD and GPT-4o mini TTS (including dated snapshots)](https://developers.openai.com/api/docs/deprecations) on its hosted `/v1/audio/speech` endpoint. The recommended Realtime model is not a drop-in replacement for the `openaimodel` URL parameter.
+
+If your caption overlay reads aloud through hosted OpenAI, keep its room and `tts` parameters and replace `ttsprovider=openai` with `ttsprovider=kokoro`. Remove the `openaikey`, `openaimodel`, and any custom `openaiendpoint` parameters from the new link. For example: `overlay.html?room=abc123&tts=en-US&ttsprovider=kokoro`. Kokoro is key-free, uses a different voice, and needs an initial model download. Replace the old URL in your OBS Browser Source and test with a spoken caption before going live. Caption display, translation, and custom speech endpoints are not affected by this retirement.
+
 Quick discovery (GUI):
 - tts.rocks homepage now includes a “Use with Caption.Ninja” panel to generate ready‑to‑use links (Overlay, Capture, Manual, Bridge) based on your chosen engine, keys, voices, and rates.
 - Voice picker and URL builder: `tts.rocks/tts.html` lists local voices and generates example URLs.
