@@ -752,6 +752,7 @@
 				if (remoteTranslationEnabled) {
 				try {
 					const translation = await translateViaProvider(text, langFrom, langTo);
+					if (meta && meta._overlayClearGeneration !== overlayClearGeneration) return;
 					if (translation) {
 						if (!meta){
 							document.getElementById("output").innerText = translation;
@@ -767,6 +768,7 @@
 							return;
 						}
 					} catch (error) {
+						if (meta && meta._overlayClearGeneration !== overlayClearGeneration) return;
 						console.error("Remote translation failed, falling back to local:", error);
 						status(`Translation error: ${error.message}`);
 						// Fall back to local translation if available.
@@ -789,6 +791,9 @@
 
 		if (worker) {
 			worker.onmessage = function (e) {
+				if (e.data[0] === "translate_reply" && e.data[2] &&
+					e.data[2]._overlayClearGeneration !== undefined &&
+					e.data[2]._overlayClearGeneration !== overlayClearGeneration) return;
 				if (e.data[0] === "translate_reply" && e.data[1]) {
 					if (!e.data[2]){
 						document.getElementById("output").innerText = e.data[1].join("<br /><br />");

@@ -15,7 +15,12 @@ function setup(langTo = null, remote = false) {
   const nodes = {output: {innerHTML: ''}, interm: {innerHTML: ''}};
   const requests = [];
   const workerMessages = [];
+  const forwarded = [];
+  const received = [];
+  const statuses = [];
   const ctx = {
+    status: message => statuses.push(message),
+    forwardCaption: (...args) => forwarded.push(args),
     console, langTo, langFrom: 'en', autoDetectLang: false, useContext: false,
     interimMaxLines: null, intermClear: false, dualOverlay: false, currentLanguage: 'en', remoteTranslationEnabled: remote,
     document: {getElementById: id => nodes[id]}, window: {}, urlParams: new URLSearchParams(),
@@ -23,7 +28,7 @@ function setup(langTo = null, remote = false) {
     enforceMaxLines() {}, adjustIntermVisibility() {}, clearInterval,
     buildLineMarkup: text => text ? `<span>${text}</span><br/>` : '',
     worker: remote ? null : {postMessage: data => workerMessages.push(structuredClone(data))},
-    translateViaProvider: text => new Promise(resolve => requests.push({text, resolve})),
+    translateViaProvider: text => new Promise((resolve, reject) => requests.push({text, resolve, reject})),
   };
   vm.createContext(ctx);
   const initialization = source.match(/var overlayClearGeneration = 0;/)?.[0] || '';
@@ -34,10 +39,12 @@ function setup(langTo = null, remote = false) {
   if (ctx.worker) {
     vm.runInContext(section('worker.onmessage = function (e)', '\r\n\t\t\t};') + '\n};', ctx);
   }
+  const render = ctx.processReply;
+  ctx.processReply = data => { received.push(data.final || data.interm); return render(data); };
   const pending = [];
   const translate = ctx.translateCall;
   ctx.translateCall = (...args) => { const promise = translate(...args); pending.push(promise); return promise; };
-  return {ctx, nodes, requests, workerMessages, pending,
+  return {ctx, nodes, requests, workerMessages, pending, forwarded, received, statuses,
     send: data => ctx.handleSocketMessage({data: JSON.stringify(data)})};
 }
 const editor = fs.readFileSync(path.join(__dirname, '../../editor.html'), 'utf8');
@@ -62,6 +69,8 @@ for (const kind of ['final', 'interm']) {
     h.send({final: 'new', id: 3});
     h.requests[1].resolve('nuevo'); await h.pending[1];
     h.requests[0].resolve('viejo'); await h.pending[0];
+    assert.deepEqual(h.forwarded, source.includes('forwardCaption(translation, originalCaption)') ? [['nuevo', 'new']] : []);
+    assert.ok(!h.received.includes('viejo'), 'do not send an expired translation to the renderer');
     assert.equal(h.nodes.output.innerHTML, '<span>nuevo</span><br/>');
     assert.equal(h.nodes.interm.innerHTML, '');
   });
@@ -76,6 +85,8 @@ for (const kind of ['final', 'interm']) {
     const fresh = h.workerMessages[1];
     h.ctx.worker.onmessage({data: ['translate_reply', ['nuevo'], fresh[4], fresh[5]]});
     assert.equal(h.nodes[kind === 'final' ? 'output' : 'interm'].innerHTML, '<span>nuevo</span><br/>');
+    assert.deepEqual(h.forwarded, kind === 'final' && source.includes('forwardCaption(e.data[1].join') ? [['nuevo', 'new']] : []);
+    assert.ok(!h.received.includes('viejo'), 'do not send an expired worker reply to the renderer');
   });
 }
 test('ordinary interim, final append, and nonempty replacement captions retain behavior', () => {
@@ -87,4 +98,15 @@ test('ordinary interim, final append, and nonempty replacement captions retain b
   assert.equal(h.nodes.interm.innerHTML, '');
   h.send({final: 'replacement', c: true, id: 3});
   assert.equal(h.nodes.output.innerHTML, '<span>replacement</span><br/>');
+});
+
+test('remote failure after clear does not fall back to an expired caption', async () => {
+  const h = setup('es', true);
+  h.send({final: 'old', id: 1});
+  h.send(clear);
+  h.requests[0].reject(new Error('synthetic unavailable service')); await h.pending[0];
+  assert.deepEqual(h.statuses, []);
+  assert.deepEqual(h.forwarded, []);
+  assert.equal(h.nodes.output.innerHTML, '');
+  assert.ok(!h.received.includes('old'), 'do not send the expired original to the renderer');
 });
