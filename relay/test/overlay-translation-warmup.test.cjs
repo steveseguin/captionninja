@@ -86,3 +86,23 @@ test('an older model reply cannot release captions for a new source language', a
     await h.caption('German after both loads');
     assert.deepEqual(h.sent.at(-1).slice(0,4), ['translate','de','fr',['German after both loads']]);
 });
+
+test('an in-flight translation cannot replace a newer visible original', async () => {
+    const h = fixture();
+    h.reply('import_reply', {}, 'test');
+    h.reply('load_model_reply', 'Model successfully loaded');
+    await h.caption('Old English');
+    const old = h.sent.at(-1);
+    h.ctx.langFrom = 'de';
+    h.ctx.loadModel();
+    await h.caption('New German');
+    h.reply('translate_reply', ['Ancien'], old[4], false);
+    assert.deepEqual(h.rendered.map(x => x.final), ['New German']);
+    assert.deepEqual(h.forwarded, []);
+
+    h.reply('load_model_reply', 'Model successfully loaded');
+    await h.caption('Fresh German');
+    h.reply('translate_reply', ['Nouveau'], h.sent.at(-1)[4], false);
+    assert.deepEqual(h.rendered.map(x => x.final), ['New German', 'Nouveau']);
+    assert.deepEqual(h.forwarded, [['Nouveau', 'Fresh German']]);
+});

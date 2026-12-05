@@ -711,6 +711,7 @@
 		let localRegistryReady = false;
 		let localModelLoading = null;
 		let localModelReadyFor = null;
+		let localFallbackVersion = 0;
 		const localModelPair = () => langFrom + ":" + langTo;
 		// Handle auto-detect: langFrom will be "auto" when auto-detection is enabled
 		var langFrom = autoDetectLang ? "auto" : (urlParams.get("fromlang") || "en");
@@ -752,6 +753,8 @@
 				}
 				
 				const passThroughText = () => {
+					// A caption we display now supersedes older local worker replies.
+					if (worker) localFallbackVersion++;
 					if (!meta){
 						document.getElementById("output").innerText = text;
 					} else if (meta.final){
@@ -799,14 +802,14 @@
 						// Fall back to local translation if available.
 						if (worker) {
 							const paragraphs = text.split("\n");
-							worker.postMessage(["translate", langFrom, langTo, paragraphs, meta, interm]);
+							worker.postMessage(["translate", langFrom, langTo, paragraphs, { ...meta, localFallbackVersion }, interm]);
 							return;
 						}
 					}
 				} else if (worker && localModelReadyFor === localModelPair()) {
 					// Use local translation once this language pair is ready
 					const paragraphs = text.split("\n");
-					worker.postMessage(["translate", langFrom, langTo, paragraphs, meta, interm]);
+					worker.postMessage(["translate", langFrom, langTo, paragraphs, { ...meta, localFallbackVersion }, interm]);
 					return;
 				}
 				
@@ -817,6 +820,7 @@
 		if (worker) {
 			worker.onmessage = function (e) {
 				if (e.data[0] === "translate_reply" && e.data[1]) {
+					if (e.data[2]?.localFallbackVersion !== localFallbackVersion) return;
 					if (!e.data[2]){
 						document.getElementById("output").innerText = e.data[1].join("<br /><br />");
 					} else if (e.data[2].final){
