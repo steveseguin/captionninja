@@ -708,6 +708,10 @@
 	// document.body.appendChild(tts.createUI());
 	
 	if (langTo){
+		let localRegistryReady = false;
+		let localModelLoading = null;
+		let localModelReadyFor = null;
+		const localModelPair = () => langFrom + ":" + langTo;
 		// Handle auto-detect: langFrom will be "auto" when auto-detection is enabled
 		var langFrom = autoDetectLang ? "auto" : (urlParams.get("fromlang") || "en");
 		// With auto-detect, we always need translation (provider determines source language)
@@ -799,8 +803,8 @@
 							return;
 						}
 					}
-				} else if (worker) {
-					// Use local translation
+				} else if (worker && localModelReadyFor === localModelPair()) {
+					// Use local translation once this language pair is ready
 					const paragraphs = text.split("\n");
 					worker.postMessage(["translate", langFrom, langTo, paragraphs, meta, interm]);
 					return;
@@ -827,8 +831,18 @@
 						document.getElementById("output").innerText = e.data[1].join("<br /><br />");
 					}
 				} else if (e.data[0] === "load_model_reply" && e.data[1]) {
-					status(e.data[1]);
+					const loadedPair = localModelLoading;
+					localModelLoading = null;
+					if (loadedPair === localModelPair()) {
+						if (e.data[1].startsWith("Model successfully loaded")) {
+							localModelReadyFor = loadedPair;
+						}
+						status(e.data[1]);
+					} else {
+						loadModel();
+					}
 				} else if (e.data[0] === "import_reply" && e.data[1]) {
+					localRegistryReady = true;
 					modelRegistry = e.data[1];
 					version = e.data[2];
 					init();
@@ -845,6 +859,10 @@
 			needsTranslation = langFrom.split('-')[0].toLowerCase() !== langTo.split('-')[0].toLowerCase();
 			
 			if (needsTranslation && worker) {
+				const pair = localModelPair();
+				if (!localRegistryReady || localModelLoading || localModelReadyFor === pair) return;
+				localModelLoading = pair;
+				localModelReadyFor = null;
 				status(`Installing model...`);
 				console.log(`Loading model '${langFrom}${langTo}'`);
 				worker.postMessage(["load_model", langFrom, langTo]);
