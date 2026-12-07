@@ -9,7 +9,7 @@ var engineInitialization;
 
 const BERGAMOT_RUNTIME_BASE = new URL("thirdparty/bergamot/", self.location.href).href;
 const MODEL_REGISTRY = "registry.json";
-const LOCAL_MODEL_ROOT = "/models";
+const LOCAL_MODEL_ROOT = new URL("models", self.location.href).pathname;
 const REMOTE_MODEL_ROOT = "https://googlestorage.vdo.workers.dev/corsproxy/?apiurl=";
 var rootURL = LOCAL_MODEL_ROOT;
 let version = null;
