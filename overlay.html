@@ -707,6 +707,7 @@
 	const tts = new TextToSpeech();
 	// document.body.appendChild(tts.createUI());
 	
+	var overlayClearGeneration = 0;
 	if (langTo){
 		// Handle auto-detect: langFrom will be "auto" when auto-detection is enabled
 		var langFrom = autoDetectLang ? "auto" : (urlParams.get("fromlang") || "en");
@@ -738,6 +739,7 @@
 
 			var translateCall = async (text, meta, interm=false) => { // https://github.com/mozilla/translate - MPL 2.0 - Mozilla
 				if (!text.trim().length) return;
+				if (meta) meta._overlayClearGeneration = overlayClearGeneration;
 				
 				const isInterim = Boolean(interm);
 				if (dualOverlay && meta) {
@@ -773,6 +775,7 @@
 				if (remoteTranslationEnabled) {
 				try {
 					const translation = await translateViaProvider(text, langFrom, langTo);
+					if (meta && meta._overlayClearGeneration !== overlayClearGeneration) return;
 					if (translation) {
 						if (!meta){
 							document.getElementById("output").innerText = translation;
@@ -790,6 +793,7 @@
 							return;
 						}
 					} catch (error) {
+						if (meta && meta._overlayClearGeneration !== overlayClearGeneration) return;
 						console.error("Remote translation failed, falling back to local:", error);
 						status(`Translation error: ${error.message}`);
 						// Fall back to local translation if available.
@@ -812,6 +816,9 @@
 
 		if (worker) {
 			worker.onmessage = function (e) {
+				if (e.data[0] === "translate_reply" && e.data[2] &&
+					e.data[2]._overlayClearGeneration !== undefined &&
+					e.data[2]._overlayClearGeneration !== overlayClearGeneration) return;
 				if (e.data[0] === "translate_reply" && e.data[1]) {
 					if (!e.data[2]){
 						document.getElementById("output").innerText = e.data[1].join("<br /><br />");
@@ -1061,6 +1068,12 @@
 		} catch (e) {
 			return;
 		}
+		// Clear is a control frame, not text to translate.
+		if (data.c === true && data.final === '') {
+			overlayClearGeneration++;
+			processReply(data);
+			return;
+		}
 		if (data.ln) {
 		  // Update current language from socket unless translating
 		  if (!langTo) {
@@ -1216,6 +1229,8 @@
 	
 	
 	function processReply(data){
+		// Ignore translations that were started before the latest clear.
+		if (data._overlayClearGeneration !== undefined && data._overlayClearGeneration !== overlayClearGeneration) return;
 		var newLabel = false;
 		 
 		if (data.label){
