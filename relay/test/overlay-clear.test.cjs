@@ -19,6 +19,8 @@ function setup(langTo = null, remote = false) {
   const received = [];
   const statuses = [];
   const ctx = {
+    // The local-path cases start after the selected model is ready.
+    localModelReadyFor: 'en:' + langTo, localModelPair: () => 'en:' + langTo, localFallbackVersion: 0,
     status: message => statuses.push(message),
     forwardCaption: (...args) => forwarded.push(args),
     console, langTo, langFrom: 'en', autoDetectLang: false, useContext: false,
