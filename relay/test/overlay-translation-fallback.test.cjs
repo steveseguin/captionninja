@@ -15,7 +15,7 @@ const currentGeneration = 3;
 function fixture() {
   const rendered = [], statuses = [], replies = [], forwarded = [];
   // The isolated handler shares the current generation with the overlay.
-  const ctx = {overlayClearGeneration: currentGeneration, worker: {}, processReply: (meta, interim) => rendered.push({meta, interim}),
+  const ctx = {overlayClearGeneration: currentGeneration, localFallbackVersion: 0, worker: {}, processReply: (meta, interim) => rendered.push({meta, interim}),
     forwardCaption: (...args) => forwarded.push(args),
     status: text => statuses.push(text), document: {getElementById() {throw Error('Unexpected metadata-free render');}}};
   vm.createContext(ctx);
@@ -26,7 +26,7 @@ function fixture() {
   vm.runInContext(section(workerSource, 'async function handleTranslationMessage(e)', 'const getRemoteFallbackURL'), w);
   async function deliver(meta, kind = 'final', translated = null) {
     if (translated) w.translate = () => translated;
-    await w.handleTranslationMessage({data:['translate', 'en', 'fr', [meta[kind]], structuredClone(meta), kind === 'interm']});
+    await w.handleTranslationMessage({data:['translate', 'en', 'fr', [meta[kind]], structuredClone({...meta, localFallbackVersion: 0}), kind === 'interm']});
     ctx.worker.onmessage({data:replies.at(-1)});
   }
   return {ctx, w, rendered, statuses, replies, forwarded, deliver};
@@ -38,7 +38,7 @@ for (const kind of ['final', 'interm']) {
       [kind === 'final' ? 'originalFinal' : 'originalInterm']:'Original 日本語 caption'};
     await h.deliver(meta, kind);
     assert.equal(h.replies[0][1], '');
-    assert.deepEqual(h.rendered, [{meta, interim:kind === 'interm'}]);
+    assert.deepEqual(h.rendered, [{meta: {...meta, localFallbackVersion: 0}, interim:kind === 'interm'}]);
     assert.match(h.statuses[0], /original captions/);
     assert.deepEqual(h.forwarded, []);
   });
