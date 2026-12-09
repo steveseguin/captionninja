@@ -1068,6 +1068,13 @@
 		  }
 		}
 		
+		// Start a new context when the relay explicitly changes source language.
+		// Region variants of the same language and untagged captions keep context.
+		if (langTo && useContext && typeof data.ln === 'string' && data.ln &&
+			data.ln.split('-')[0].toLowerCase() !== langFrom.split('-')[0].toLowerCase()) {
+			messageHistory.length = 0;
+		}
+
 		// Handle context for translation
 		if (langTo && useContext && data.final) {
 			// Store message in history

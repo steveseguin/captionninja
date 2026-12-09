@@ -131,6 +131,8 @@ Connect again after the Browser Source reloads. Captions completed while Streame
 
 To post what you said in your own language while showing the translation in OBS, open **Post caption to Twitch** in Streamer.bot. Edit the **Send Message to Channel** sub-action and change its message from `%caption%` to `%originalCaption%`.
 
+`%originalCaption%` changes what the action posts after a successful final translation. Captions shown in OBS without translation (for example, when the source already matches the target or translation fails) do not trigger a chat post.
+
 To use your own Streamer.bot action, put its name in `streamerbot-action`. The translated text is available as `%caption%`.
 
 ## Streamer.bot setup
