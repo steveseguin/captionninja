@@ -106,3 +106,32 @@ test('an in-flight translation cannot replace a newer visible original', async (
     assert.deepEqual(h.rendered.map(x => x.final), ['New German', 'Nouveau']);
     assert.deepEqual(h.forwarded, [['Nouveau', 'Fresh German']]);
 });
+
+for (const dual of [false, true]) {
+    for (const interim of [false, true]) {
+        test(`late failed ${interim ? 'interim' : 'final'} cannot redraw a newer original (dual=${dual})`, async () => {
+            const h = fixture(dual);
+            h.reply('import_reply', {}, 'test');
+            h.reply('load_model_reply', 'Model successfully loaded');
+            await h.caption('Old English', interim);
+            const old = h.sent.at(-1);
+            assert.equal(old[0], 'translate');
+
+            h.ctx.langFrom = 'de';
+            h.ctx.loadModel();
+            await h.caption('New German', interim);
+            const statuses = [...h.statuses];
+            // The worker returns an empty string and original metadata on failure.
+            // #38 adds an original-text fallback for that reply. It must also be generation-gated.
+            h.reply('translate_reply', '', old[4], interim);
+
+            const key = interim ? 'interm' : 'final';
+            assert.deepEqual(h.rendered.map(x => x[key]), ['New German']);
+            if (dual) {
+                assert.equal(h.rendered[0][interim ? 'originalInterm' : 'originalFinal'], 'New German');
+            }
+            assert.deepEqual(h.statuses, statuses);
+            assert.deepEqual(h.forwarded, []);
+        });
+    }
+}

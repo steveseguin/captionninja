@@ -820,7 +820,6 @@
 		if (worker) {
 			worker.onmessage = function (e) {
 				if (e.data[0] === "translate_reply" && e.data[1]) {
-					if (e.data[2]?.localFallbackVersion !== localFallbackVersion) return;
 					if (!e.data[2]){
 						document.getElementById("output").innerText = e.data[1].join("<br /><br />");
 					} else if (e.data[2].final){
@@ -851,6 +850,11 @@
 					version = e.data[2];
 					init();
 				}
+			};
+			const dispatchLocalWorkerMessage = worker.onmessage;
+			worker.onmessage = function (e) {
+				if (e.data[0] === "translate_reply" && e.data[2]?.localFallbackVersion !== localFallbackVersion) return;
+				dispatchLocalWorkerMessage.call(this, e);
 			};
 		}
 
