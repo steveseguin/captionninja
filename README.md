@@ -236,7 +236,7 @@ Tip: You can also add `&label=Host` to tag outgoing transcript captions from the
 
 You can customize the CSS in several ways:
 
-1. Self-host just the overlay.html file and modify it
+1. Self-host the project and edit the CSS in `overlay.html`. Keep the scripts and fonts in their original locations.
 2. Use OBS Browser Source CSS overrides
 3. Use the following CSS as a starting point:
 

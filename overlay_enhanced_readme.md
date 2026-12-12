@@ -25,6 +25,7 @@ This enhanced overlay supports local Mozilla Bergamot translation plus remote pr
 - `tmodel=MODEL_NAME` (model id for OpenAI-compatible/Anthropic providers)
 - `tkey=API_KEY` or `translatekey=API_KEY`
 - `fromlang=XX` to set source language manually (for non-auto mode)
+- `ttimeout=10000` lets a slow translation hold up a later finished caption for up to 10 seconds. The default is 6 seconds and the maximum is 20. If the wait expires, the overlay shows the original text and skips forwarding that caption to Streamer.bot.
 
 ### 5. Existing Overlay Parameters
 - `intermclear=1` clears finished captions while interim text streams.

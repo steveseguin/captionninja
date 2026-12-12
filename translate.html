@@ -616,8 +616,6 @@ function translateCall(text, interm = false) {
 	// Add to queue with priority (final translations get higher priority)
 	translationQueue.push({
 		id: translationId,
-		from: lngFrom,
-		to: lngTo,
 		text: paragraphs,
 		interm: interm,
 		timestamp: Date.now()
@@ -1044,8 +1042,8 @@ function processTranslationQueue() {
 	// Process this translation
 	worker.postMessage([
 		"translate",
-		nextTranslation.from,
-		nextTranslation.to,
+		langFrom.value,
+		langTo.value,
 		nextTranslation.text,
 		null,
 		nextTranslation.interm
@@ -1067,10 +1065,14 @@ const loadModel = () => {
 			document.getElementById("output").innerText = "";
 			return;
 		}
+		// Speech can arrive before the language selectors are populated. Keep those
+		// finals on first load, but discard queued work when changing languages.
+		if (currentModelPair) {
+			translationQueue = [];
+			pendingTranslations.clear();
+		}
 		currentModelPair = `${lngFrom}${lngTo}`;
 		modelReady = false;
-		translationQueue = [];
-		pendingTranslations.clear();
 		isTranslating = false;
 		clearPendingInterimTranslation();
 		resetInterimOutputStabilizer();
