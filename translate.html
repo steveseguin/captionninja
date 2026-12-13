@@ -450,6 +450,7 @@
 	 <br />
 	<div class="footer" id="status" role="status"></div>
 	<button type="button" id="retryTranslation" hidden>Retry translation</button>
+	<div id="translationQueueNotice" role="status" hidden></div>
 	<textarea id="input" name="input"></textarea>
 	<br />
 	<div id="output" class="output"></div>
@@ -593,6 +594,18 @@ let translationStartupTimer = null;
 // This is only for loading the runtime and registry, not for downloading a language model.
 const translationStartupTimeoutMs = 300000;
 const retryTranslation = document.getElementById("retryTranslation");
+const translationQueueNotice = document.getElementById("translationQueueNotice");
+const maxPendingCaptions = 128;
+const maxPendingCharacters = 128 * 1024;
+let droppedFinals = 0;
+
+function updateTranslationQueueNotice() {
+	if (!translationQueueNotice) return;
+	translationQueueNotice.hidden = droppedFinals === 0;
+	translationQueueNotice.innerText = droppedFinals
+		? `Translation backlog full. Skipped ${droppedFinals} new ${droppedFinals === 1 ? "caption" : "captions"}.`
+		: "";
+}
 let interimBacklogUntil = 0;
 let lastDisplayedInterimWords = [];
 let pendingInterimRewrite = null;
@@ -661,7 +674,6 @@ function translateCall(text, interm = false) {
 	if (!text.trim().length) return;
 
 	const translationId = ++translationCounter;
-	const paragraphs = text.split("\n");
 	const lngFrom = langFrom.value;
 	const lngTo = langTo.value;
 	const requestedPair = `${lngFrom}${lngTo}`;
@@ -674,6 +686,18 @@ function translateCall(text, interm = false) {
 
 	// Finals stay in order. A newer preview or final replaces any waiting preview.
 	discardQueuedInterimTranslations();
+	// Count queued and in-flight items. Keep older finals and report overload
+	// rather than accumulating an unbounded backlog while a worker is stalled.
+	let characters = text.length;
+	for (const pending of pendingTranslations.values()) characters += pending.text.length;
+	if (pendingTranslations.size >= maxPendingCaptions || characters > maxPendingCharacters) {
+		if (!interm) {
+			droppedFinals++;
+			updateTranslationQueueNotice();
+		}
+		return;
+	}
+	const paragraphs = text.split("\n");
 	translationQueue.push({
 		id: translationId,
 		text: paragraphs,
@@ -1125,6 +1149,8 @@ const loadModel = (restarting = false) => {
 		} else if (currentModelPair) {
 			translationQueue = [];
 			pendingTranslations.clear();
+			droppedFinals = 0;
+			updateTranslationQueueNotice();
 		}
 		currentModelPair = `${lngFrom}${lngTo}`;
 		modelReady = false;
@@ -1143,6 +1169,8 @@ const loadModel = (restarting = false) => {
 		modelReady = true;
 		translationQueue = [];
 		pendingTranslations.clear();
+		droppedFinals = 0;
+		updateTranslationQueueNotice();
 		isTranslating = false;
 		clearPendingInterimTranslation();
 		resetInterimOutputStabilizer();
