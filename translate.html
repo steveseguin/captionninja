@@ -582,9 +582,11 @@ const interimStableTailWords = 6;
 const interimRewriteConfirmations = 2;
 const maxInterimStableTailWords = 8;
 const rollingInterimFinalizeLeadWords = 6;
+const translationReplyTimeoutMs = 30000;
 let lastInterimTranslationAt = 0;
 let pendingInterimTranslationText = "";
 let pendingInterimTranslationTimer = null;
+let translationReplyTimer = null;
 let interimBacklogUntil = 0;
 let lastDisplayedInterimWords = [];
 let pendingInterimRewrite = null;
@@ -898,7 +900,13 @@ if (urlParams.has("label")) {
 var counter = 0;
 
 worker.onmessage = function(e) {
-	if (e.data[0] === "translate_reply" && e.data[1]) {
+	if (e.data[0] === "translate_reply") {
+		clearTimeout(translationReplyTimer);
+		if (!e.data[1]) {
+			// Skip the failed caption so the queue keeps moving
+			console.warn("Translation failed; skipping caption " + currentTranslationId);
+			pendingTranslations.delete(currentTranslationId);
+		}
 		// Get the pending translation info
 		const pendingTranslation = pendingTranslations.get(currentTranslationId);
 		if (pendingTranslation) {
@@ -1051,6 +1059,23 @@ function processTranslationQueue() {
 
 	// Store the ID to handle it in the worker response
 	currentTranslationId = nextTranslation.id;
+
+	// Restart the worker if it never replies
+	clearTimeout(translationReplyTimer);
+	translationReplyTimer = setTimeout(restartTranslationWorker, translationReplyTimeoutMs);
+}
+
+function restartTranslationWorker() {
+	console.warn("No reply from the translation worker in " + (translationReplyTimeoutMs / 1000) + "s; restarting it");
+	const handler = worker.onmessage;
+	worker.terminate();
+	pendingTranslations.delete(currentTranslationId);
+	modelReady = false;
+	isTranslating = false;
+	worker = new Worker("worker.js?ver=33");
+	// The import reply reloads the model and resumes the queue
+	worker.onmessage = handler;
+	worker.postMessage(["import"]);
 }
 
 const isSupported = (lngFrom, lngTo) => {
