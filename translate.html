@@ -448,7 +448,8 @@
 	  </div>
 	</div>
 	 <br />
-	<div class="footer" id="status"></div>
+	<div class="footer" id="status" role="status"></div>
+	<button type="button" id="retryTranslation" hidden>Retry translation</button>
 	<textarea id="input" name="input"></textarea>
 	<br />
 	<div id="output" class="output"></div>
@@ -588,6 +589,10 @@ let lastInterimTranslationAt = 0;
 let pendingInterimTranslationText = "";
 let pendingInterimTranslationTimer = null;
 let translationReplyTimer = null;
+let translationStartupTimer = null;
+// This is only for loading the runtime and registry, not for downloading a language model.
+const translationStartupTimeoutMs = 300000;
+const retryTranslation = document.getElementById("retryTranslation");
 let interimBacklogUntil = 0;
 let lastDisplayedInterimWords = [];
 let pendingInterimRewrite = null;
@@ -595,14 +600,58 @@ let lastInterimInputWords = [];
 let lastInterimInputAt = 0;
 let recentInterimWordsPerSecond = 0;
 
-function startTranslationWorker() {
-	modelRegistry = null;
-	pendingModelLoads = 0;
+function stopTranslationWorker() {
+	clearTimeout(translationStartupTimer);
+	clearTimeout(translationReplyTimer);
+	if (worker) {
+		worker.onmessage = null;
+		worker.onerror = null;
+		worker.terminate();
+		worker = null;
+	}
+	pendingTranslations.delete(currentTranslationId);
 	currentTranslationId = 0;
-	worker = new Worker("worker.js?ver=33");
-	worker.onmessage = handleTranslationMessage;
-	worker.postMessage(["import"]);
+	pendingModelLoads = 0;
+	modelRegistry = null;
+	modelReady = false;
+	isTranslating = false;
+	discardQueuedInterimTranslations();
 }
+
+function failTranslationWorker(message) {
+	stopTranslationWorker();
+	status(message);
+	if (retryTranslation) retryTranslation.hidden = false;
+}
+
+function startTranslationWorker() {
+	stopTranslationWorker();
+	if (retryTranslation) retryTranslation.hidden = true;
+	try {
+		const instance = new Worker("worker.js?ver=34");
+		worker = instance;
+		instance.onmessage = event => {
+			if (worker === instance) handleTranslationMessage(event);
+		};
+		instance.onerror = () => {
+			if (worker === instance) failTranslationWorker("Translation worker stopped. Retry translation to continue.");
+		};
+		translationStartupTimer = setTimeout(() => {
+			if (worker === instance) failTranslationWorker("Translation startup timed out. Retry translation to continue.");
+		}, translationStartupTimeoutMs);
+		instance.postMessage(["import"]);
+	} catch (error) {
+		console.warn("Could not start the translation worker", error);
+		failTranslationWorker("Could not start translation. Retry translation to continue.");
+	}
+}
+
+retryTranslation?.addEventListener("click", () => {
+	if (!worker) {
+		status("Starting translation...");
+		startTranslationWorker();
+	}
+});
 
 if (window.Worker) {
 	startTranslationWorker();
@@ -979,8 +1028,12 @@ function handleTranslationMessage(e) {
 		if (pendingModelLoads) return;
 		clearTimeout(translationReplyTimer);
 		currentTranslationId = 0;
-		status(e.data[1]);
 		modelReady = /^Model successfully loaded/.test(e.data[1]);
+		if (!modelReady) {
+			failTranslationWorker("Model loading failed. Retry translation to continue.");
+			return;
+		}
+		status(e.data[1]);
 		isTranslating = false;
 		if (modelReady && translationQueue.length) {
 			processTranslationQueue();
@@ -988,7 +1041,10 @@ function handleTranslationMessage(e) {
 		if (modelReady && useSpeechModeV2 && pendingInterimTranslationText) {
 			schedulePendingInterimTranslation(0);
 		}
+	} else if (e.data[0] === "import_error") {
+		failTranslationWorker("Could not load the translation runtime or model list. Retry translation to continue.");
 	} else if (e.data[0] === "import_reply" && e.data[1]) {
+		clearTimeout(translationStartupTimer);
 		modelRegistry = e.data[1];
 		version = e.data[2];
 		if (currentModelPair) {
@@ -1039,11 +1095,6 @@ function processTranslationQueue() {
 
 function restartTranslationWorker() {
 	console.warn("No reply from the translation worker in " + (translationReplyTimeoutMs / 1000) + "s; restarting it");
-	worker.onmessage = null;
-	worker.terminate();
-	pendingTranslations.delete(currentTranslationId);
-	modelReady = false;
-	isTranslating = false;
 	startTranslationWorker();
 }
 
