@@ -55,7 +55,7 @@ overlay.html?room=abc123&translate=es&googlekey=YOUR_API_KEY
 
 ### OpenAI-Compatible Endpoint
 ```
-overlay.html?room=abc123&translate=es&tprovider=openai&tmodel=gpt-4o-mini&tkey=YOUR_KEY
+overlay.html?room=abc123&translate=es&tprovider=openai&tmodel=YOUR_MODEL&tkey=YOUR_KEY
 ```
 
 ### Anthropic Native Endpoint

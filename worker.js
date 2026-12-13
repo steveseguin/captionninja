@@ -9,7 +9,7 @@ var engineInitialization;
 
 const BERGAMOT_RUNTIME_BASE = new URL("thirdparty/bergamot/", self.location.href).href;
 const MODEL_REGISTRY = "registry.json";
-const LOCAL_MODEL_ROOT = "/models";
+const LOCAL_MODEL_ROOT = new URL("models", self.location.href).pathname;
 const REMOTE_MODEL_ROOT = "https://googlestorage.vdo.workers.dev/corsproxy/?apiurl=";
 var rootURL = LOCAL_MODEL_ROOT;
 let version = null;
@@ -37,7 +37,8 @@ const log = (message) => {
 }
 
 const initModelRegistry = async () => {
-  const candidates = [LOCAL_MODEL_ROOT, REMOTE_MODEL_ROOT];
+  // Subdirectory installs may also share the host's original /models folder.
+  const candidates = new Set([LOCAL_MODEL_ROOT, "/models", REMOTE_MODEL_ROOT]);
   let lastError = null;
 
   for (const candidateRoot of candidates) {
@@ -61,8 +62,8 @@ const initModelRegistry = async () => {
       version = candidateVersion;
       modelRegistry = candidateRegistry;
 
-      if (candidateRoot === LOCAL_MODEL_ROOT) {
-        log(`Using local model root '${LOCAL_MODEL_ROOT}' (version ${version})`);
+      if (candidateRoot !== REMOTE_MODEL_ROOT) {
+        log(`Using local model root '${candidateRoot}' (version ${version})`);
       } else {
         console.warn(`Local models unavailable; falling back to remote model root '${REMOTE_MODEL_ROOT}' (version ${version})`);
       }
@@ -139,11 +140,10 @@ async function handleTranslationMessage(e) {
 }
 
 const getRemoteFallbackURL = (url) => {
-  const localPrefix = `${LOCAL_MODEL_ROOT}/`;
-  if (rootURL !== LOCAL_MODEL_ROOT || !url.startsWith(localPrefix)) {
+  if (rootURL === REMOTE_MODEL_ROOT || !url.startsWith(rootURL + "/")) {
     return null;
   }
-  return `${REMOTE_MODEL_ROOT}${url.slice(LOCAL_MODEL_ROOT.length)}`;
+  return `${REMOTE_MODEL_ROOT}${url.slice(rootURL.length)}`;
 }
 
 // This function downloads file from a url and returns the array buffer

@@ -148,11 +148,11 @@ Example with all features:
 https://caption.ninja/overlay?room=abc123&translate=ko&googlekey=KEY&context=1&contextsize=3
 ```
 
-This provides professional-grade translation quality while maintaining the simple overlay system.
+For hosted OpenAI translation, set `tmodel` to a compatible model available to your account. [OpenAI retires the default `gpt-4o-mini` on January 14, 2027](https://developers.openai.com/api/docs/deprecations). Update saved overlay links and the **Model** field on the premium translation page before then.
 
 Example (OpenAI-compatible provider):
 ```
-https://caption.ninja/overlay?room=abc123&translate=ja&tprovider=openai&tmodel=gpt-4o-mini&tkey=YOUR_API_KEY
+https://caption.ninja/overlay?room=abc123&translate=ja&tprovider=openai&tmodel=YOUR_MODEL&tkey=YOUR_API_KEY
 ```
 
 ### Translation Parameters Reference
@@ -165,7 +165,7 @@ https://caption.ninja/overlay?room=abc123&translate=ja&tprovider=openai&tmodel=g
 | `tprovider=google|openai|anthropic|ollama|local` | Select remote/local translation provider | `&tprovider=openai` |
 | `tkey=KEY` or `translatekey=KEY` | API key for non-Google remote providers | `&tkey=YOUR_KEY` |
 | `turl=URL` | Custom API base URL for proxy/self-hosted providers | `&turl=http://127.0.0.1:11434/v1` |
-| `tmodel=MODEL` | Model id for OpenAI-compatible/Anthropic/Ollama | `&tmodel=gpt-4o-mini` |
+| `tmodel=MODEL` | Model ID for OpenAI-compatible, Anthropic or Ollama translation | `&tmodel=YOUR_MODEL` |
 | `context=1` | Enable context-aware translation | `&context=1` |
 | `contextsize=N` | Number of previous messages for context (default: 2) | `&contextsize=5` |
 | `forcelocal=1` | Force Mozilla translation even with API key | `&forcelocal=1` |
@@ -175,6 +175,8 @@ For a comprehensive guide to all translation features, visit: https://caption.ni
 ## TTS Integration
 
 Caption.Ninja can read captions aloud using browser/system TTS or the tts.rocks engine (Kokoro, Piper, ElevenLabs, Google, OpenAI, etc.). Enable it via URL parameters; nothing changes by default.
+
+If your overlay uses OpenAI's hosted speech models, [switch before January 6, 2027](https://developers.openai.com/api/docs/deprecations). For browser readout, keep `room` and `tts`, remove `ttsprovider=openai`, `ttslib=rocks` and the OpenAI voice and key settings, then test the updated link in OBS.
 
 - Overlay readout: `overlay.html?room=abc123&tts=en-US`
   - Built‑in providers: `&ttsprovider=google&ttskey=YOUR_KEY`, `&ttsprovider=elevenlabs&elevenlabskey=KEY&voice11=VOICE_ID`
@@ -231,6 +233,8 @@ Standard captions (optional, in parallel):
 Tip: You can also add `&label=Host` to tag outgoing transcript captions from the controller.
 
 ## Customizing Appearance
+
+For a high-contrast overlay, see [Adjust size and contrast](ACCESSIBILITY.md#adjust-size-and-contrast).
 
 ### Changing Font Size and Styling
 
@@ -403,11 +407,13 @@ Browser speech recognition sometimes produces very long "interim" (non-finalized
 
 | Parameter | Description | Example |
 |-----------|-------------|---------|
-| `&autofinal=MS` | Force finalization after MS milliseconds of silence (0=disabled, 800 recommended) | `&autofinal=800` |
+| `&autofinal=MS` | Finalize each preview after the specified time without a speech update. | `&autofinal=800` |
 | `&finaldebounce=MS` | Coalesce cumulative final results before sending them to the overlay. On `translate.html`, Android defaults to 900ms and other devices default to 0; set explicitly to override. | `&finaldebounce=1200` |
 | `&maxwords=N` | Truncate interim text to last N words | `&maxwords=50` |
 | `&maxchars=N` | Truncate interim text to last N characters | `&maxchars=200` |
 | `&autosplit` | Auto-finalize on sentence boundaries (. ! ?) | `&autosplit` |
+
+When the browser identifies a Pixel phone, the main capture page waits 800 ms for an update before finalizing the opening caption. Use `&autofinal=0` to wait for browser confirmation instead. Remote microphone controls keep their own timing.
 
 On `translate.html`, the `autofinal`, `maxwords`, `maxchars`, and `autosplit` options are also available via UI controls in the **"Interim Text Handling"** section (no URL parameters needed). `finaldebounce` is URL-only.
 

@@ -1422,7 +1422,7 @@
                     this.updateTranslation(translatedText, isInterim);
                 })
                 .catch(error => {
-                    if (error.name === 'AbortError') {
+                    if (controller.signal.aborted || this.state.activeRequest !== controller || error.name === 'AbortError') {
                         console.log('Request was aborted');
                         return;
                     }

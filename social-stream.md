@@ -20,7 +20,7 @@ To show live captions on stream, use the **overlay link** from the Caption.Ninja
 
 ## 3. 💬 Choose where captions go (optional)
 
-Every connected chat is the default. To change that, in SSN, under **Captions**, open **Where captions go**:
+Once posting is on, SSN sends captions to eligible connected chats. WhatsApp, Telegram, Discord, Slack and meeting chats require explicit selection. Check or change the list under **Captions** → **Where captions go**.
 
 - **Only some chats:** choose a chat from **Select source** and click **Add**. Repeat for each one.
 - **Fewer posts:** increase **Seconds between posts**.

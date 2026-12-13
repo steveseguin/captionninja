@@ -200,6 +200,10 @@ Restart/gap warnings make this visible. A crashed or reloaded browser also loses
 its in-memory queue/cursor. The editor's existing 100-caption review queue remains
 bounded; if it overflows, private-mode users get an explicit dropped-caption warning.
 
+If the outgoing queue fills up, the editor keeps your correction. Wait for the
+relay to catch up, then click **Send now** to retry. The publisher retries a
+rate limit automatically and stops after five retries without an acknowledgement.
+
 Authentication denial stops publisher automatic retries. Turn sharing off,
 correct the token and enable it again. Reload viewers/editors to enter corrected
 tokens. Restart with changed configuration to revoke credentials and disconnect

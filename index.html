@@ -901,7 +901,6 @@
 	function forceFinalization() {
 		if (!pendingInterim) return;
 
-		counter += 1;
 		const direction = detectTextDirection(pendingInterim);
 		document.getElementById("output").innerHTML += `<span id='final_${counter}' dir='${direction}'>${escapeHTML(pendingInterim)}</span><br />`;
 		document.getElementById("interm").innerHTML = "";
@@ -919,6 +918,7 @@
 			console.error(e);
 		}
 
+		counter += 1;
 		pendingInterim = "";
 		silenceTimer = null;
 	}
@@ -1086,10 +1086,17 @@
 
 // Option 1: Silence-based auto-finalization (ms, 0=disabled)
 var autoFinalMs = 0;
-if (urlParams.has("autofinal")){
-	autoFinalMs = parseInt(urlParams.get("autofinal")) || 800;
-} else if (urlParams.has("autofinalize")){
-	autoFinalMs = parseInt(urlParams.get("autofinalize")) || 800;
+let firstResultTimeoutMs = 0;
+const autoFinalParam = urlParams.has("autofinal") ? urlParams.get("autofinal") : urlParams.get("autofinalize");
+if (autoFinalParam !== null) {
+	const ms = parseInt(autoFinalParam, 10);
+	autoFinalMs = Number.isNaN(ms) ? 800 : ms;
+} else if (!remoteCaptureEnabled && navigator.userAgentData && navigator.userAgentData.platform === "Android" &&
+	typeof navigator.userAgentData.getHighEntropyValues === "function") {
+	// Pixel Chrome can replace the first preview without ever confirming it.
+	navigator.userAgentData.getHighEntropyValues(["model"]).then(({model}) => {
+		if (/^Pixel(?:$| (?:\d|XL\b|Fold\b))/.test(model)) firstResultTimeoutMs = 800;
+	}).catch(() => {}); // Model hints can be unavailable.
 }
 
 // Option 2: Word/character limits for interim text (0=disabled)
@@ -1299,7 +1306,21 @@ function rebuildSrtFile() {
 		recognition.continuous = true;
 		recognition.interimResults = true;
 		
+		// A timeout can publish an interim before Chrome confirms the same result.
+		let pendingIndex = -1;
+		let timedFinal = null;
+		function finishTimedInterim() {
+		  if (!pendingInterim) return;
+		  const text = pendingInterim;
+		  forceFinalization();
+		  if (pendingIndex !== -1) {
+		    timedFinal = { index: pendingIndex, text };
+		    saveTranscriptCue(text, true);
+		  }
+		}
+
 		recognition.onstart = function() {
+		  timedFinal = null;
 		  console.log("started transcription");
 		  setTimeout(function() {
 			ends = 0;
@@ -1319,13 +1340,13 @@ function rebuildSrtFile() {
 
 		
 		recognition.onend = function(e) {
+		  if (this !== recognition) return;
+		  if (silenceTimer) {
+		    clearTimeout(silenceTimer);
+		    finishTimedInterim();
+		  }
 		  if (remoteCaptureEnabled) {
-			if (this !== recognition) return;
 			recognitionBusy = false;
-			if (silenceTimer) {
-				clearTimeout(silenceTimer);
-				silenceTimer = null;
-			}
 			forceFinalization();
 			if (!isPaused) setTimeout(setup, 100);
 			return;
@@ -1387,6 +1408,11 @@ function rebuildSrtFile() {
 		  
 		  for(let i = event.resultIndex; i < event.results.length; ++i) {
 		    const transcript = sanitize(event.results[i][0].transcript);
+		    if (timedFinal && timedFinal.index === i) {
+		      const alreadyPublished = timedFinal.text === transcript;
+		      if (!alreadyPublished || event.results[i].isFinal) timedFinal = null;
+		      if (alreadyPublished) continue;
+		    }
 		    const direction = detectTextDirection(transcript);
 		    
 		    if(event.results[i].isFinal) {
@@ -1432,7 +1458,6 @@ function rebuildSrtFile() {
 
       // Send each complete sentence as final
 		      for (const sentence of complete) {
-		        counter += 1;
 		        const dir = detectTextDirection(sentence);
 		        document.getElementById("output").innerHTML += `<span id='final_${counter}' dir='${dir}'>${escapeHTML(sentence)}</span><br />`;
 	        try {
@@ -1442,6 +1467,7 @@ function rebuildSrtFile() {
         } catch(e) {
           console.error(e);
         }
+        counter += 1;
       }
 
       // Only keep remaining incomplete text as interim
@@ -1454,10 +1480,16 @@ function rebuildSrtFile() {
 	    if (textToProcess) {
 	      // Option 1: Store for potential auto-finalization and reset timer
 	      pendingInterim = textToProcess;
-	      if (autoFinalMs > 0) {
-	        if (silenceTimer) clearTimeout(silenceTimer);
-        silenceTimer = setTimeout(forceFinalization, autoFinalMs);
-      }
+	      if (silenceTimer) {
+	        clearTimeout(silenceTimer);
+	        silenceTimer = null;
+	      }
+	      // Only a single, unabridged preview can stand in for a recognition result.
+	      const index = event.results.length - 1;
+	      const singleInterim = index === event.resultIndex || event.results[index - 1].isFinal;
+	      pendingIndex = singleInterim && textToProcess === interim_transcript.trim() ? index : -1;
+	      const delay = autoFinalMs || (pendingIndex === 0 ? firstResultTimeoutMs : 0);
+	      if (delay > 0) silenceTimer = setTimeout(finishTimedInterim, delay);
 
 	      const direction = detectTextDirection(textToProcess);
 	      document.getElementById("interm").innerHTML = `<span dir='${direction}'>${escapeHTML(textToProcess)}</span><br />`;
@@ -1494,6 +1526,11 @@ function rebuildSrtFile() {
 		  if (final_transcript) {
 		    console.log("FINAL:", final_transcript);
 		    startd = true;
+		    saveTranscriptCue(final_transcript);
+		  }
+		};
+
+		function saveTranscriptCue(text, alreadySpoken = false) {
 		    try {
       // Compute start and end times for this cue
       // End time is now relative to session start
@@ -1530,18 +1567,17 @@ function rebuildSrtFile() {
       }
 
       // Add this cue
-      srtCues.push({ startMs: startMs, endMs: endMs, text: final_transcript });
+      srtCues.push({ startMs: startMs, endMs: endMs, text: text });
       rebuildSrtFile();
 
       // Prepare for the next segment
       lastStopMs = endMs;
       timestamp_intern = null;
 		      setStorage("transcription_"+roomID+"_"+timestamp_start, srtFile, 1);
-		      // Speak any aggregated final text that was appended on end
-		      if (window.CAPTION_TTS && typeof window.CAPTION_TTS.speak === 'function') {
-		        window.CAPTION_TTS.speak(final_transcript);
+		      if (!alreadySpoken && window.CAPTION_TTS && typeof window.CAPTION_TTS.speak === 'function') {
+		        window.CAPTION_TTS.speak(text);
 		      }
-		      
+
       if (srtCues.length === 1) {
         // UI setup code remains unchanged
         var button = document.createElement("button");
@@ -1587,9 +1623,8 @@ function rebuildSrtFile() {
 		    } catch(e) {
 		      console.error(e);
 		    }
-		  }
-		};
-		
+		}
+
 		if (!isPaused) {
 		  if (remoteCaptureEnabled) {
 			try {

@@ -21,6 +21,7 @@ function createOverlayTranslator(params, target, options) {
   let requestedSource;
   let nextId = 0;
   let latestReady = 0;
+  let clearedThrough = 0;
   let lastFinal = Promise.resolve();
 
   if (remote) {
@@ -103,7 +104,24 @@ function createOverlayTranslator(params, target, options) {
   }
 
   return function translateCaption(data) {
-    if (typeof data.ln === 'string' && data.ln) source = data.ln.split('-')[0];
+    if (data.c === true && data.final === '') {
+      // Clear immediately, even if an earlier translation is still pending.
+      clearedThrough = nextId;
+      lastFinal = Promise.resolve();
+      for (const request of pendingRequests.values()) request.controller.abort();
+      pendingRequests.clear();
+      for (const resolve of localReplies.values()) resolve(null);
+      localReplies.clear();
+      options.onCaption(data);
+      return;
+    }
+    if (typeof data.ln === 'string' && data.ln) {
+      const language = data.ln.split('-')[0];
+      if (options.useContext && language.toLowerCase() !== source.split('-')[0].toLowerCase()) {
+        messageHistory.length = 0;
+      }
+      source = language;
+    }
     const original = data.final;
     const interim = Boolean(data.interm);
     let text = original || data.interm;
@@ -125,13 +143,15 @@ function createOverlayTranslator(params, target, options) {
         try {
           translation = await translateRemote(text, source, id, interim);
         } catch (error) {
+          if (id <= clearedThrough) return;
           console.error('Remote translation failed:', error);
           options.status('Translation error: ' + error.message);
         }
       } else if (worker && !sameLanguage()) {
         paragraphs = await translateLocal(text, id);
-        if (!paragraphs) return previousFinal;
-        translation = paragraphs.join('<br /><br />');
+        if (paragraphs && paragraphs.join('').trim()) {
+          translation = paragraphs.join('<br /><br />');
+        }
       }
 
       const completedAt = performance.now();
@@ -144,7 +164,7 @@ function createOverlayTranslator(params, target, options) {
       }
       latestReady = Math.max(latestReady, id);
       await previousFinal;
-      if (interim && id < latestReady) return;
+      if (id <= clearedThrough || (interim && id < latestReady)) return;
       if (translation) {
         if (original) data.final = translation;
         else data.interm = translation;
