@@ -491,7 +491,6 @@ function applyTextRules(text) {
 		return text;
 	}
 }
-let currentTranslationId = 0;
 let worker;
 let modelRegistry;
 let version;
@@ -571,9 +570,10 @@ let supportedFromCodes = {};
 let supportedToCodes = {};
 let currentTo = null;
 let translationQueue = [];
-let isTranslating = false;
+let activeTranslation = null;
+let modelGeneration = 0;
+const pendingModelLoads = [];
 let translationCounter = 0;
-let pendingTranslations = new Map();
 let currentModelPair = "";
 let modelReady = false;
 const interimTranslationMinIntervalMs = useSpeechModeV2 ? 400 : 0;
@@ -583,10 +583,11 @@ const interimRewriteConfirmations = 2;
 const maxInterimStableTailWords = 8;
 const rollingInterimFinalizeLeadWords = 6;
 const translationReplyTimeoutMs = 30000;
+let translationReplyTimer = null;
+let translationReplyItem = null;
 let lastInterimTranslationAt = 0;
 let pendingInterimTranslationText = "";
 let pendingInterimTranslationTimer = null;
-let translationReplyTimer = null;
 let interimBacklogUntil = 0;
 let lastDisplayedInterimWords = [];
 let pendingInterimRewrite = null;
@@ -594,11 +595,16 @@ let lastInterimInputWords = [];
 let lastInterimInputAt = 0;
 let recentInterimWordsPerSecond = 0;
 
+
 function startTranslationWorker() {
 	modelRegistry = null;
-	worker = new Worker("worker.js?ver=33");
-	worker.onmessage = handleTranslationMessage;
-	worker.postMessage(["import"]);
+	pendingModelLoads.length = 0;
+	const instance = new Worker("worker.js?ver=33");
+	worker = instance;
+	instance.onmessage = event => {
+		if (instance === worker) handleTranslationMessage(event);
+	};
+	instance.postMessage(["import"]);
 }
 
 if (window.Worker) {
@@ -623,32 +629,21 @@ function translateCall(text, interm = false) {
 	// Add to queue with priority (final translations get higher priority)
 	translationQueue.push({
 		id: translationId,
+		from: lngFrom,
+		to: lngTo,
 		text: paragraphs,
 		interm: interm,
 		timestamp: Date.now()
 	});
 
-	// Store in pending translations map
-	pendingTranslations.set(translationId, {
-		text: text,
-		interm: interm
-	});
-
 	// Process queue if not already processing
-	if (modelReady && !isTranslating) {
+	if (modelReady && !activeTranslation) {
 		processTranslationQueue();
 	}
 }
 
 function hasActiveInterimTranslation() {
-	if (isTranslating) {
-		const activeTranslation = pendingTranslations.get(currentTranslationId);
-		if (activeTranslation && activeTranslation.interm) {
-			return true;
-		}
-	}
-
-	return translationQueue.some(item => item.interm);
+	return Boolean(activeTranslation?.interm) || translationQueue.some(item => item.interm);
 }
 
 function clearPendingInterimTranslation() {
@@ -905,110 +900,68 @@ if (urlParams.has("label")) {
 var counter = 0;
 
 function handleTranslationMessage(e) {
-	if (e.data[0] === "translate_reply") {
-		clearTimeout(translationReplyTimer);
-		const pendingTranslation = pendingTranslations.get(currentTranslationId);
-		const isInterimReply = e.data[3] || (pendingTranslation && pendingTranslation.interm);
-		if (!e.data[1]) {
-			console.warn("Translation failed; skipping caption " + currentTranslationId);
-		} else if (pendingTranslation) {
-			const translatedJoined = e.data[1].join("\n\n");
-			const outputText = isInterimReply ? stabilizeInterimOutput(translatedJoined) : translatedJoined;
-			document.getElementById("output").innerText = outputText;
-
-			if (isInterimReply) {
-				if (label) {
-					wsPublisher.publish({
-						"msg": true,
-						"interm": outputText,
-						"id": currentTranslationId,
-						"label": label,
-						"c": document.getElementById("fullContext").checked,
-						"ln": langTo.value
-					});
-				} else {
-					wsPublisher.publish({
-						"msg": true,
-						"interm": outputText,
-						"id": currentTranslationId,
-						"c": document.getElementById("fullContext").checked,
-						"ln": langTo.value
-					});
-				}
-			} else {
-				if (label) {
-					wsPublisher.publish({
-						"msg": true,
-						"final": outputText,
-						"id": currentTranslationId,
-						"label": label,
-						"c": document.getElementById("fullContext").checked,
-						"ln": langTo.value
-					});
-				} else {
-					wsPublisher.publish({
-						"msg": true,
-						"final": outputText,
-						"id": currentTranslationId,
-						"c": document.getElementById("fullContext").checked,
-						"ln": langTo.value
-					});
-				}
-			}
+	const [command, result, meta] = e.data;
+	if (command === "translate_reply") {
+		if (translationReplyItem && meta?.id === translationReplyItem.id) {
+			clearTimeout(translationReplyTimer);
+			translationReplyTimer = null;
+			translationReplyItem = null;
 		}
-
-		// A failed final still ends the previous preview.
-		if (pendingTranslation && !isInterimReply) {
+		const item = activeTranslation;
+		if (!item || meta?.generation !== modelGeneration || meta.id !== item.id) return;
+		activeTranslation = null;
+		if (!item.interm) {
 			resetInterimOutputStabilizer();
-			for (const id of pendingTranslations.keys()) {
-				if (id <= currentTranslationId) pendingTranslations.delete(id);
-			}
-		} else {
-			pendingTranslations.delete(currentTranslationId);
+			translationQueue = translationQueue.filter(queued => !queued.interm || queued.id > item.id);
 		}
-
-		// Continue processing queue
+		const translated = Array.isArray(result) ? result.join("\n\n") : "";
+		if (translated.trim()) {
+			const outputText = item.interm ? stabilizeInterimOutput(translated) : translated;
+			document.getElementById("output").innerText = outputText;
+			const message = {
+				msg: true,
+				[item.interm ? "interm" : "final"]: outputText,
+				id: item.id,
+				c: document.getElementById("fullContext").checked,
+				ln: item.to
+			};
+			if (label) message.label = label;
+			wsPublisher.publish(message);
+		} else {
+			console.warn("Translation failed; skipping caption " + item.id);
+		}
 		setTimeout(processTranslationQueue, 0);
 		if (useSpeechModeV2 && pendingInterimTranslationText) {
 			schedulePendingInterimTranslation(0);
 		}
-	} else if (e.data[0] === "load_model_reply" && e.data[1]) {
-		status(e.data[1]);
-		modelReady = /^Model successfully loaded/.test(e.data[1]);
-		isTranslating = false;
-		if (modelReady && translationQueue.length) {
+	} else if (command === "load_model_reply") {
+		// The worker serializes model loads and acknowledges each one in order.
+		const generation = pendingModelLoads.shift();
+		if (generation !== modelGeneration) return;
+		status(result);
+		modelReady = /^Model successfully loaded/.test(result);
+		if (modelReady) {
 			processTranslationQueue();
+			if (useSpeechModeV2 && pendingInterimTranslationText) schedulePendingInterimTranslation(0);
 		}
-		if (modelReady && useSpeechModeV2 && pendingInterimTranslationText) {
-			schedulePendingInterimTranslation(0);
-		}
-	} else if (e.data[0] === "import_reply" && e.data[1]) {
-		modelRegistry = e.data[1];
-		version = e.data[2];
-		if (currentModelPair) {
-			// Reload the selections still visible on the page.
-			loadModel(true);
-		} else {
-			init();
-		}
+	} else if (command === "import_reply" && result) {
+		modelRegistry = result;
+		version = meta;
+		if (currentModelPair) loadModel(true);
+		else init();
 	}
 }
 
 function processTranslationQueue() {
-	if (!modelReady) {
-		isTranslating = false;
-		return;
-	}
+	if (!modelReady || activeTranslation) return;
 
 	if (translationQueue.length === 0) {
-		isTranslating = false;
 		if (useSpeechModeV2 && pendingInterimTranslationText) {
 			schedulePendingInterimTranslation(0);
 		}
 		return;
 	}
 
-	isTranslating = true;
 
 	// Sort queue: final translations first, then most recent interim translations
 	translationQueue.sort((a, b) => {
@@ -1032,12 +985,7 @@ function processTranslationQueue() {
 	for (const item of translationQueue) {
 		if (item.interm) {
 			if (!mostRecentInterim || item.timestamp > mostRecentInterim.timestamp) {
-				if (mostRecentInterim) {
-					pendingTranslations.delete(mostRecentInterim.id);
-				}
 				mostRecentInterim = item;
-			} else {
-				pendingTranslations.delete(item.id);
 			}
 		} else {
 			newQueue.push(item);
@@ -1051,44 +999,38 @@ function processTranslationQueue() {
 	translationQueue = newQueue;
 
 	// Take the first item from the queue
-	const nextTranslation = translationQueue.shift();
+	const nextTranslation = activeTranslation = translationQueue.shift();
 
 	// Process this translation
 	worker.postMessage([
 		"translate",
-		langFrom.value,
-		langTo.value,
+		nextTranslation.from,
+		nextTranslation.to,
 		nextTranslation.text,
-		null,
+		{generation: modelGeneration, id: nextTranslation.id},
 		nextTranslation.interm
 	]);
-
-	// Store the ID to handle it in the worker response
-	currentTranslationId = nextTranslation.id;
-
-	// Restart the worker if it never replies.
+	const source = worker;
 	clearTimeout(translationReplyTimer);
-	translationReplyTimer = setTimeout(restartTranslationWorker, translationReplyTimeoutMs);
-}
-
-function restartTranslationWorker() {
-	console.warn("No reply from the translation worker in " + (translationReplyTimeoutMs / 1000) + "s; restarting it");
-	worker.onmessage = null;
-	worker.terminate();
-	pendingTranslations.delete(currentTranslationId);
-	modelReady = false;
-	isTranslating = false;
-	startTranslationWorker();
+	translationReplyItem = nextTranslation;
+	translationReplyTimer = setTimeout(() => {
+		if (source !== worker || nextTranslation !== translationReplyItem) return;
+		console.warn("No reply from the translation worker in " + (translationReplyTimeoutMs / 1000) + "s; restarting it");
+		activeTranslation = null;
+		translationReplyTimer = null;
+		translationReplyItem = null;
+		modelReady = false;
+		discardQueuedInterimTranslations();
+		clearPendingInterimTranslation();
+		resetInterimOutputStabilizer();
+		source.onmessage = null;
+		source.terminate();
+		startTranslationWorker();
+	}, translationReplyTimeoutMs);
 }
 
 function discardQueuedInterimTranslations() {
-	translationQueue = translationQueue.filter(item => {
-		if (item.interm) {
-			pendingTranslations.delete(item.id);
-			return false;
-		}
-		return true;
-	});
+	translationQueue = translationQueue.filter(item => !item.interm);
 }
 
 const isSupported = (lngFrom, lngTo) => {
@@ -1097,41 +1039,32 @@ const isSupported = (lngFrom, lngTo) => {
 const loadModel = (restarting = false) => {
 	const lngFrom = langFrom.value;
 	const lngTo = langTo.value;
-	if (lngFrom !== lngTo) {
-		if (!isSupported(lngFrom, lngTo)) {
-			status("Language pair is not supported");
-			document.getElementById("output").innerText = "";
-			return;
-		}
-		// Keep queued finals during startup and recovery. A language change
-		// invalidates everything queued for the previous pair.
-		if (restarting) {
-			discardQueuedInterimTranslations();
-		} else if (currentModelPair) {
-			translationQueue = [];
-			pendingTranslations.clear();
-		}
-		currentModelPair = `${lngFrom}${lngTo}`;
-		modelReady = false;
-		isTranslating = false;
-		clearPendingInterimTranslation();
-		resetInterimOutputStabilizer();
-		status(`Installing model...`);
-		console.log(`Loading model '${lngFrom}${lngTo}'`);
-		// A language change can arrive while a replacement worker imports.
-		if (modelRegistry) {
-			worker.postMessage(["load_model", lngFrom, lngTo]);
-		}
-	} else {
-		currentModelPair = "";
-		modelReady = true;
+	if (restarting) discardQueuedInterimTranslations();
+	else if (currentModelPair) translationQueue = [];
+	modelGeneration++;
+	// The old in-flight caption can still block this model load in the same worker.
+	// Keep its watchdog armed, but no longer accept the old caption for publishing.
+	activeTranslation = null;
+	clearPendingInterimTranslation();
+	resetInterimOutputStabilizer();
+	currentModelPair = "";
+	modelReady = lngFrom === lngTo;
+	if (modelReady) {
 		translationQueue = [];
-		pendingTranslations.clear();
-		isTranslating = false;
-		clearPendingInterimTranslation();
-		resetInterimOutputStabilizer();
-		const input = document.getElementById("input").value;
 		document.getElementById("output").innerText = "";
+		return;
+	}
+	if (!isSupported(lngFrom, lngTo)) {
+		status("Language pair is not supported");
+		document.getElementById("output").innerText = "";
+		return;
+	}
+	currentModelPair = `${lngFrom}${lngTo}`;
+	status("Installing model...");
+	console.log(`Loading model '${currentModelPair}'`);
+	if (modelRegistry) {
+		pendingModelLoads.push(modelGeneration);
+		worker.postMessage(["load_model", lngFrom, lngTo]);
 	}
 };
 const findFirstSupportedTo = () => {
