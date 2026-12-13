@@ -96,11 +96,17 @@ async function handleTranslationMessage(e) {
   log(`Message '${command}' received from main script`);
   let result = "";
   if (command === 'import') {
-      await initializeEngine();
+      try {
+        await initializeEngine();
+      } catch (error) {
+        console.error("Translation initialization failed:", error);
+        postMessage(["import_error"]);
+      }
   } else if (command === 'load_model') {
       let start = Date.now();
       let from = e.data[1];
       let to = e.data[2];
+      postMessage(["load_model_progress"]);
       try {
         await constructTranslationService();
         await constructTranslationModel(from, to);
@@ -154,7 +160,10 @@ const downloadAsArrayBuffer = async(url, asset) => {
     const cached = await cache.match(url);
     if (cached) {
       const buffer = await cached.arrayBuffer();
-      if (await verifyModelBuffer(buffer, asset)) return buffer;
+      if (await verifyModelBuffer(buffer, asset)) {
+        postMessage(["load_model_progress"]);
+        return buffer;
+      }
       await cache.delete(url);
     }
   } catch (_) {}
@@ -185,6 +194,7 @@ const downloadAsArrayBuffer = async(url, asset) => {
   }
 
   if (!await verifyModelBuffer(buffer, asset)) throw Error(`Translation model verification failed: ${url}`);
+  postMessage(["load_model_progress"]);
   if (cache) {
     try { await cache.put(url, new Response(buffer)); } catch (_) {}
   }

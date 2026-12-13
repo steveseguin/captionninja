@@ -448,7 +448,9 @@
 	  </div>
 	</div>
 	 <br />
-	<div class="footer" id="status"></div>
+	<div class="footer" id="status" role="status"></div>
+	<button type="button" id="retryTranslation" hidden>Retry translation</button>
+	<div id="translationQueueNotice" role="status" hidden></div>
 	<textarea id="input" name="input"></textarea>
 	<br />
 	<div id="output" class="output"></div>
@@ -588,6 +590,24 @@ let lastInterimTranslationAt = 0;
 let pendingInterimTranslationText = "";
 let pendingInterimTranslationTimer = null;
 let translationReplyTimer = null;
+let translationStartupTimer = null;
+let translationModelIdleTimer = null;
+// This is only for loading the runtime and registry, not for downloading a language model.
+const translationStartupTimeoutMs = 300000;
+const translationModelIdleTimeoutMs = 300000;
+const retryTranslation = document.getElementById("retryTranslation");
+const translationQueueNotice = document.getElementById("translationQueueNotice");
+const maxPendingCaptions = 128;
+const maxPendingCharacters = 128 * 1024;
+let droppedFinals = 0;
+
+function updateTranslationQueueNotice() {
+	if (!translationQueueNotice) return;
+	translationQueueNotice.hidden = droppedFinals === 0;
+	translationQueueNotice.innerText = droppedFinals
+		? `Translation backlog full. Skipped ${droppedFinals} new ${droppedFinals === 1 ? "caption" : "captions"}.`
+		: "";
+}
 let interimBacklogUntil = 0;
 let lastDisplayedInterimWords = [];
 let pendingInterimRewrite = null;
@@ -595,14 +615,70 @@ let lastInterimInputWords = [];
 let lastInterimInputAt = 0;
 let recentInterimWordsPerSecond = 0;
 
-function startTranslationWorker() {
-	modelRegistry = null;
-	pendingModelLoads = 0;
-	currentTranslationId = 0;
-	worker = new Worker("worker.js?ver=33");
-	worker.onmessage = handleTranslationMessage;
-	worker.postMessage(["import"]);
+function watchTranslationModelProgress() {
+	clearTimeout(translationModelIdleTimer);
+	if (!pendingModelLoads) return;
+	const instance = worker;
+	translationModelIdleTimer = setTimeout(() => {
+		if (worker === instance && pendingModelLoads) {
+			failTranslationWorker("Translation model loading stopped making progress. Retry translation to continue.");
+		}
+	}, translationModelIdleTimeoutMs);
 }
+
+function stopTranslationWorker() {
+	clearTimeout(translationStartupTimer);
+	clearTimeout(translationModelIdleTimer);
+	clearTimeout(translationReplyTimer);
+	if (worker) {
+		worker.onmessage = null;
+		worker.onerror = null;
+		worker.terminate();
+		worker = null;
+	}
+	pendingTranslations.delete(currentTranslationId);
+	currentTranslationId = 0;
+	pendingModelLoads = 0;
+	modelRegistry = null;
+	modelReady = false;
+	isTranslating = false;
+	discardQueuedInterimTranslations();
+}
+
+function failTranslationWorker(message) {
+	stopTranslationWorker();
+	status(message);
+	if (retryTranslation) retryTranslation.hidden = false;
+}
+
+function startTranslationWorker() {
+	stopTranslationWorker();
+	if (retryTranslation) retryTranslation.hidden = true;
+	try {
+		const instance = new Worker("worker.js?ver=35");
+		worker = instance;
+		instance.onmessage = event => {
+			if (worker === instance) handleTranslationMessage(event);
+		};
+		instance.onerror = () => {
+			if (worker === instance) failTranslationWorker("Translation worker stopped. Retry translation to continue.");
+		};
+		translationStartupTimer = setTimeout(() => {
+			if (worker === instance) failTranslationWorker("Translation startup timed out. Retry translation to continue.");
+		}, translationStartupTimeoutMs);
+		instance.postMessage(["import"]);
+	} catch (error) {
+		console.warn("Could not start the translation worker", error);
+		failTranslationWorker("Could not start translation. Retry translation to continue.");
+	}
+}
+
+retryTranslation?.addEventListener("click", () => {
+	if (!worker) {
+		status("Starting translation...");
+		startTranslationWorker();
+	}
+});
 
 if (window.Worker) {
 	startTranslationWorker();
@@ -612,7 +688,6 @@ function translateCall(text, interm = false) {
 	if (!text.trim().length) return;
 
 	const translationId = ++translationCounter;
-	const paragraphs = text.split("\n");
 	const lngFrom = langFrom.value;
 	const lngTo = langTo.value;
 	const requestedPair = `${lngFrom}${lngTo}`;
@@ -625,6 +700,18 @@ function translateCall(text, interm = false) {
 
 	// Finals stay in order. A newer preview or final replaces any waiting preview.
 	discardQueuedInterimTranslations();
+	// Count queued and in-flight items. Keep older finals and report overload
+	// rather than accumulating an unbounded backlog while a worker is stalled.
+	let characters = text.length;
+	for (const pending of pendingTranslations.values()) characters += pending.text.length;
+	if (pendingTranslations.size >= maxPendingCaptions || characters > maxPendingCharacters) {
+		if (!interm) {
+			droppedFinals++;
+			updateTranslationQueueNotice();
+		}
+		return;
+	}
+	const paragraphs = text.split("\n");
 	translationQueue.push({
 		id: translationId,
 		text: paragraphs,
@@ -972,15 +1059,22 @@ function handleTranslationMessage(e) {
 		if (useSpeechModeV2 && pendingInterimTranslationText) {
 			schedulePendingInterimTranslation(0);
 		}
+	} else if (e.data[0] === "load_model_progress") {
+		watchTranslationModelProgress();
 	} else if (e.data[0] === "load_model_reply") {
 		// The worker loads models in order. Only the last reply matches the current selection.
 		if (!pendingModelLoads) return;
 		pendingModelLoads--;
+		watchTranslationModelProgress();
 		if (pendingModelLoads) return;
 		clearTimeout(translationReplyTimer);
 		currentTranslationId = 0;
-		status(e.data[1]);
 		modelReady = /^Model successfully loaded/.test(e.data[1]);
+		if (!modelReady) {
+			failTranslationWorker("Model loading failed. Retry translation to continue.");
+			return;
+		}
+		status(e.data[1]);
 		isTranslating = false;
 		if (modelReady && translationQueue.length) {
 			processTranslationQueue();
@@ -988,7 +1082,10 @@ function handleTranslationMessage(e) {
 		if (modelReady && useSpeechModeV2 && pendingInterimTranslationText) {
 			schedulePendingInterimTranslation(0);
 		}
+	} else if (e.data[0] === "import_error") {
+		failTranslationWorker("Could not load the translation runtime or model list. Retry translation to continue.");
 	} else if (e.data[0] === "import_reply" && e.data[1]) {
+		clearTimeout(translationStartupTimer);
 		modelRegistry = e.data[1];
 		version = e.data[2];
 		if (currentModelPair) {
@@ -1039,11 +1136,6 @@ function processTranslationQueue() {
 
 function restartTranslationWorker() {
 	console.warn("No reply from the translation worker in " + (translationReplyTimeoutMs / 1000) + "s; restarting it");
-	worker.onmessage = null;
-	worker.terminate();
-	pendingTranslations.delete(currentTranslationId);
-	modelReady = false;
-	isTranslating = false;
 	startTranslationWorker();
 }
 
@@ -1074,6 +1166,8 @@ const loadModel = (restarting = false) => {
 		} else if (currentModelPair) {
 			translationQueue = [];
 			pendingTranslations.clear();
+			droppedFinals = 0;
+			updateTranslationQueueNotice();
 		}
 		currentModelPair = `${lngFrom}${lngTo}`;
 		modelReady = false;
@@ -1085,6 +1179,7 @@ const loadModel = (restarting = false) => {
 		// A language change can arrive while a replacement worker imports.
 		if (modelRegistry) {
 			pendingModelLoads++;
+			if (pendingModelLoads === 1) watchTranslationModelProgress();
 			worker.postMessage(["load_model", lngFrom, lngTo]);
 		}
 	} else {
@@ -1092,6 +1187,8 @@ const loadModel = (restarting = false) => {
 		modelReady = true;
 		translationQueue = [];
 		pendingTranslations.clear();
+		droppedFinals = 0;
+		updateTranslationQueueNotice();
 		isTranslating = false;
 		clearPendingInterimTranslation();
 		resetInterimOutputStabilizer();
