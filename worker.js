@@ -96,7 +96,12 @@ async function handleTranslationMessage(e) {
   log(`Message '${command}' received from main script`);
   let result = "";
   if (command === 'import') {
-      await initializeEngine();
+      try {
+        await initializeEngine();
+      } catch (error) {
+        console.error("Translation initialization failed:", error);
+        postMessage(["import_error"]);
+      }
   } else if (command === 'load_model') {
       let start = Date.now();
       let from = e.data[1];
