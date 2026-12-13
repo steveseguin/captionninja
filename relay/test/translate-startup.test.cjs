@@ -21,7 +21,8 @@ function fixture({early = false} = {}) {
 		terminate() { this.terminated = true; }
 	}
 	const retry = {hidden: true, addEventListener(_event, click) { this.click = click; }};
-	const nodes = {retryTranslation: retry, output: {innerText: ""}, input: {value: ""}, fullContext: {checked: true}};
+	const notice = {hidden: true, innerText: ""};
+	const nodes = {translationQueueNotice: notice, retryTranslation: retry, output: {innerText: ""}, input: {value: ""}, fullContext: {checked: true}};
 	const ctx = vm.createContext({
 		window: {Worker}, Worker, worker: null, modelRegistry: null, version: null,
 		langFrom, langTo, console: {log() {}, warn() {}}, useSpeechModeV2: false,
@@ -66,7 +67,7 @@ function fixture({early = false} = {}) {
 		assert.ok(req, "translation must have been dispatched");
 		reply(["translate_reply", text, req[4], req[5]]);
 	};
-	return {retry, reply, load, ack, caption, tick, complete, imported, workers, translateRequests, statuses, sent, posted};
+	return {notice, retry, reply, load, ack, caption, tick, complete, imported, workers, translateRequests, statuses, sent, posted};
 }
 
 test("an explicit replacement startup failure can be retried without losing queued finals", () => {
@@ -140,4 +141,36 @@ test("the worker reports explicit initialization errors to the publisher", async
 	vm.runInContext('onmessage({data: ["import"]})', sandbox);
 	await vm.runInContext("translationTasks", sandbox);
 	assert.deepEqual(posted, [["import_error"]]);
+});
+
+test("a stopped worker keeps older finals, bounds new ones, and shows the drop count", () => {
+	const f = fixture();
+	f.load(); f.ack(); f.caption("stalled");
+	f.tick(30000);
+	f.reply(["import_error"]);
+	for (let i = 0; i < 131; i++) f.caption("caption " + i);
+	assert.equal(f.notice.hidden, false);
+	assert.match(f.notice.innerText, /3 new captions/);
+	f.retry.click(); f.imported(); f.ack();
+	for (let i = 0; i < 128; i++) {
+		assert.equal(f.translateRequests()[i + 1][3][0], "caption " + i);
+		f.complete(i + 1, ["résultat " + i]); f.tick();
+	}
+	assert.equal(f.translateRequests().length, 129);
+	assert.equal(f.sent.length, 128);
+	assert.equal(f.notice.hidden, false);
+	f.load("es");
+	assert.equal(f.notice.hidden, true);
+});
+
+test("a large caption cannot bypass the character budget, and new work can resume", () => {
+	const f = fixture();
+	f.load();
+	f.caption("a".repeat(100000)); f.caption("b".repeat(40000));
+	assert.match(f.notice.innerText, /1 new caption\./);
+	f.ack(); f.complete(0, ["un"]); f.tick();
+	f.caption("after space frees");
+	assert.equal(f.translateRequests()[1][3][0], "after space frees");
+	f.complete(1, ["deux"]); f.tick();
+	assert.deepEqual(f.sent.map(e => e.final), ["un", "deux"]);
 });
