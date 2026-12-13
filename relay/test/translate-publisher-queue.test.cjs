@@ -10,11 +10,11 @@ const to = page.indexOf("const findFirstSupportedTo", from);
 assert.ok(from >= 0 && to > from);
 const pageHandlers = page.slice(from, to);
 
-function fixture() {
+function fixture({early = false} = {}) {
 	const posted = [], sent = [], statuses = [], workers = [];
 	const timers = new Map();
 	let timerID = 0, now = 0;
-	const langFrom = {value: "en"}, langTo = {value: "fr"};
+	const langFrom = {value: early ? "" : "en"}, langTo = {value: early ? "" : "fr"};
 	class Worker {
 		constructor() { workers.push(this); }
 		postMessage(data) { posted.push(data); }
@@ -25,7 +25,13 @@ function fixture() {
 		window: {Worker}, Worker, worker: null, modelRegistry: null, version: null,
 		langFrom, langTo, console: {log() {}, warn() {}}, useSpeechModeV2: false,
 		urlParams: new URLSearchParams("label=Desk"), currentTranslationId: 0,
-		init() {},
+		init() {
+			if (early) {
+				langFrom.value = "en";
+				langTo.value = "fr";
+				vm.runInContext("loadModel()", ctx);
+			}
+		},
 		status: msg => statuses.push(msg), wsPublisher: {publish: msg => sent.push({...msg})},
 		document: {getElementById: key => nodes[key]},
 		setTimeout(fn, delay = 0) { timers.set(++timerID, {fn, when: now + delay}); return timerID; },
@@ -34,7 +40,7 @@ function fixture() {
 	vm.runInContext(pageHandlers, ctx);
 	const reply = data => workers.at(-1).onmessage({data});
 	const imported = () => reply(["import_reply", {}, "test"]);
-	imported();
+	if (!early) imported();
 	const load = (to = "fr") => {langTo.value = to; vm.runInContext("loadModel()", ctx);};
 	const ack = (msg = "Model successfully loaded") => reply(["load_model_reply", msg]);
 	const caption = (text, interim = false) => vm.runInContext(
@@ -186,4 +192,14 @@ test("switching language does not lose the watchdog for a blocked earlier transl
 	assert.deepEqual(Array.from(f.translateRequests()[1].slice(1, 3)), ["en", "es"]);
 	f.complete(1, ["nuevo"]); f.tick();
 	assert.deepEqual(f.sent.map(e => [e.id, e.final, e.ln]), [[2, "nuevo", "es"]]);
+});
+
+test("finals before the registry call use the first populated language pair", () => {
+	const f = fixture({early: true});
+	f.caption("early final");
+	assert.equal(f.translateRequests().length, 0);
+	f.imported(); f.ack();
+	assert.deepEqual(Array.from(f.translateRequests()[0].slice(1, 3)), ["en", "fr"]);
+	f.complete(0, ["bonjour"]); f.tick();
+	assert.deepEqual(f.sent.map(e => [e.id, e.final, e.ln]), [[1, "bonjour", "fr"]]);
 });
