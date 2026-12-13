@@ -591,8 +591,10 @@ let pendingInterimTranslationText = "";
 let pendingInterimTranslationTimer = null;
 let translationReplyTimer = null;
 let translationStartupTimer = null;
+let translationModelIdleTimer = null;
 // This is only for loading the runtime and registry, not for downloading a language model.
 const translationStartupTimeoutMs = 300000;
+const translationModelIdleTimeoutMs = 300000;
 const retryTranslation = document.getElementById("retryTranslation");
 const translationQueueNotice = document.getElementById("translationQueueNotice");
 const maxPendingCaptions = 128;
@@ -613,8 +615,20 @@ let lastInterimInputWords = [];
 let lastInterimInputAt = 0;
 let recentInterimWordsPerSecond = 0;
 
+function watchTranslationModelProgress() {
+	clearTimeout(translationModelIdleTimer);
+	if (!pendingModelLoads) return;
+	const instance = worker;
+	translationModelIdleTimer = setTimeout(() => {
+		if (worker === instance && pendingModelLoads) {
+			failTranslationWorker("Translation model loading stopped making progress. Retry translation to continue.");
+		}
+	}, translationModelIdleTimeoutMs);
+}
+
 function stopTranslationWorker() {
 	clearTimeout(translationStartupTimer);
+	clearTimeout(translationModelIdleTimer);
 	clearTimeout(translationReplyTimer);
 	if (worker) {
 		worker.onmessage = null;
@@ -641,7 +655,7 @@ function startTranslationWorker() {
 	stopTranslationWorker();
 	if (retryTranslation) retryTranslation.hidden = true;
 	try {
-		const instance = new Worker("worker.js?ver=34");
+		const instance = new Worker("worker.js?ver=35");
 		worker = instance;
 		instance.onmessage = event => {
 			if (worker === instance) handleTranslationMessage(event);
@@ -1045,10 +1059,13 @@ function handleTranslationMessage(e) {
 		if (useSpeechModeV2 && pendingInterimTranslationText) {
 			schedulePendingInterimTranslation(0);
 		}
+	} else if (e.data[0] === "load_model_progress") {
+		watchTranslationModelProgress();
 	} else if (e.data[0] === "load_model_reply") {
 		// The worker loads models in order. Only the last reply matches the current selection.
 		if (!pendingModelLoads) return;
 		pendingModelLoads--;
+		watchTranslationModelProgress();
 		if (pendingModelLoads) return;
 		clearTimeout(translationReplyTimer);
 		currentTranslationId = 0;
@@ -1162,6 +1179,7 @@ const loadModel = (restarting = false) => {
 		// A language change can arrive while a replacement worker imports.
 		if (modelRegistry) {
 			pendingModelLoads++;
+			if (pendingModelLoads === 1) watchTranslationModelProgress();
 			worker.postMessage(["load_model", lngFrom, lngTo]);
 		}
 	} else {
