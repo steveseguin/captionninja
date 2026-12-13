@@ -108,7 +108,10 @@ test("a delayed successful import does not impose the startup deadline on model 
 	const f = fixture({early: true});
 	f.tick(299999);
 	f.imported();
-	f.tick(600000);
+	for (let i = 0; i < 5; i++) {
+		f.tick(120000);
+		f.reply(["load_model_progress"]);
+	}
 	assert.equal(f.workers[0].terminated, undefined);
 	assert.equal(f.retry.hidden, true);
 	f.caption("first"); f.ack(); f.complete(0, ["un"]); f.tick();
@@ -173,4 +176,45 @@ test("a large caption cannot bypass the character budget, and new work can resum
 	assert.equal(f.translateRequests()[1][3][0], "after space frees");
 	f.complete(1, ["deux"]); f.tick();
 	assert.deepEqual(f.sent.map(e => e.final), ["un", "deux"]);
+});
+
+test("silent model load can be retried once without discarding queued finals", () => {
+	const f = fixture();
+	f.load(); f.caption("first");
+	f.tick(299999);
+	assert.equal(f.retry.hidden, true);
+	f.tick(1);
+	assert.equal(f.workers[0].terminated, true);
+	assert.equal(f.retry.hidden, false);
+	assert.match(f.statuses.at(-1), /stopped making progress/);
+	f.tick(600000);
+	assert.equal(f.workers.length, 1);
+	f.retry.click(); f.imported(); f.ack(); f.complete(0, ["un"]); f.tick();
+	assert.deepEqual(f.sent.map(e => e.final), ["un"]);
+});
+
+test("worker reports verified cached and downloaded model assets as progress", async () => {
+	const src = fs.readFileSync(path.join(__dirname, "../../worker.js"), "utf8");
+	const posted = [];
+	let fetches = 0, cached = true;
+	const bytes = new Uint8Array([1]).buffer;
+	const sandbox = vm.createContext({
+		self: {location: {href: "https://example.test/worker.js"}}, URL, AbortController, Response,
+		console: {debug() {}, error() {}, warn() {}},
+		postMessage: value => posted.push(Array.from(value)),
+		caches: {async open() { return {
+			async match() { return cached ? {async arrayBuffer() { return bytes; }} : null; },
+			async put() {},
+		}; }},
+		crypto: {subtle: {async digest() { return new Uint8Array(32).buffer; }}},
+		async fetch() { fetches++; return {ok: true, async arrayBuffer() { return bytes; }}; },
+		setTimeout, clearTimeout,
+	});
+	vm.runInContext(src, sandbox);
+	for (const isCached of [true, false]) {
+		cached = isCached;
+		await vm.runInContext('downloadAsArrayBuffer("/models/asset", {size: 1, expectedSha256Hash: "00".repeat(32)})', sandbox);
+	}
+	assert.equal(fetches, 1);
+	assert.deepEqual(posted, [["load_model_progress"], ["load_model_progress"]]);
 });
