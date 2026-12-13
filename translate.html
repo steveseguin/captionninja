@@ -1000,6 +1000,12 @@ function processTranslationQueue() {
 
 	// Take the first item from the queue
 	const nextTranslation = activeTranslation = translationQueue.shift();
+	// Before the first registry import the language selectors are empty.
+	// Those early finals belong to the first configured pair, not an empty pair.
+	if (!nextTranslation.from || !nextTranslation.to) {
+		nextTranslation.from = langFrom.value;
+		nextTranslation.to = langTo.value;
+	}
 
 	// Process this translation
 	worker.postMessage([
