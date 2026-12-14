@@ -1,7 +1,8 @@
 Mozilla / Bergamot local translation
 
-bergamot/v0.6.0/bergamot-translator.js and bergamot/v0.6.0/bergamot-translator.wasm are the
-unchanged Firefox Bergamot v0.6.0+1de4a085d runtime, distributed under MPL 2.0.
+bergamot/v0.6.0/ contains Firefox Bergamot v0.6.0+1de4a085d under MPL 2.0.
+The Wasm binary is unchanged. Caption.Ninja adapts the JavaScript bindings to
+keep memory allocation local to each model instance.
 JavaScript source (Firefox revision 2c8de06acae0):
 https://github.com/mozilla-firefox/firefox/tree/2c8de06acae0/toolkit/components/translations/bergamot-translator
 Engine source: https://github.com/mozilla/translations/tree/1de4a085d
@@ -12,6 +13,9 @@ WASM SHA-256: a3a89d9ad0a4ed8f27bf3e403701b23f5709816f6376438503f2fa5b0182c2dc
 bergamot/runtime-loader.js selects this runtime when WebAssembly SIMD and Intl.Segmenter
 are available. The original Mozilla Translate runtime remains the compatibility
 fallback. Source: https://github.com/mozilla/translate/tree/main/js
+
+Caption.Ninja's optional int8-simd.wasm and its source int8-simd.wat in
+bergamot/v0.6.0/ are distributed under MPL 2.0.
 
 Language packs retain the Mozilla Firefox Translations 0.3.4 registry and MPL 2.0
 license. Source: https://github.com/mozilla/firefox-translations-models/tree/0.3.4

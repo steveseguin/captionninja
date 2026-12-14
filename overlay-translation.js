@@ -19,6 +19,9 @@ function createOverlayTranslator(params, target, options) {
   const localReplies = new Map();
   let worker;
   let requestedSource;
+  let requestedModel = 0;
+  let loadedModel = 0;
+  let replyTimer;
   let nextId = 0;
   let latestReady = 0;
   let clearedThrough = 0;
@@ -36,27 +39,67 @@ function createOverlayTranslator(params, target, options) {
   } else if (config.autoDetect) {
     options.status('Auto-detect requires remote provider');
   } else if (window.Worker) {
-    worker = new Worker('worker.js?ver=33');
+    startLocalWorker();
+  }
+
+  function startLocalWorker() {
+    requestedSource = null;
+    requestedModel = loadedModel = 0;
+    worker = new Worker('worker.js?ver=35');
     worker.onmessage = function (event) {
       const [command, result, id] = event.data;
-      if (command === 'import_reply') {
+      if (command === 'import_error') {
+        options.status('Local translation unavailable');
+        stopLocalWorker();
+      } else if (command === 'import_reply') {
         loadModel();
       } else if (command === 'load_model_reply') {
+        loadedModel++;
         options.status(result);
+        watchLocalReplies();
       } else if (command === 'translate_reply' && localReplies.has(id)) {
-        const resolve = localReplies.get(id);
-        localReplies.delete(id);
-        resolve(result);
+        // worker.js processes messages serially. A later reply means the
+        // worker skipped the earlier caption. Display its original text.
+        for (const [key, request] of localReplies) {
+          localReplies.delete(key);
+          request.resolve(key === id ? result : null);
+          if (key === id) break;
+        }
+        watchLocalReplies();
       }
     };
     worker.onerror = function () {
       options.status('Translation worker failed');
-      for (const resolve of localReplies.values()) resolve(null);
-      localReplies.clear();
-      worker.terminate();
-      worker = null;
+      stopLocalWorker();
     };
     worker.postMessage(['import']);
+  }
+
+  function clearLocalReplies() {
+    clearTimeout(replyTimer);
+    replyTimer = null;
+    for (const request of localReplies.values()) request.resolve(null);
+    localReplies.clear();
+  }
+
+  function stopLocalWorker() {
+    clearLocalReplies();
+    worker.onmessage = worker.onerror = null;
+    worker.terminate();
+    worker = null;
+  }
+
+  function recoverLocalWorker() {
+    stopLocalWorker();
+    startLocalWorker();
+  }
+
+  function watchLocalReplies() {
+    // Allow time for model downloads. New captions must not extend the
+    // deadline for a translation that is already blocking the queue.
+    clearTimeout(replyTimer);
+    const first = localReplies.values().next().value;
+    replyTimer = first && first.model <= loadedModel ? setTimeout(recoverLocalWorker, 30000) : null;
   }
 
   function sameLanguage() {
@@ -68,6 +111,7 @@ function createOverlayTranslator(params, target, options) {
     if (requestedSource === source || sameLanguage()) return;
     requestedSource = source;
     options.status('Installing model...');
+    requestedModel++;
     worker.postMessage(['load_model', source, target]);
   }
 
@@ -75,7 +119,8 @@ function createOverlayTranslator(params, target, options) {
     loadModel();
     return new Promise(function (resolve) {
       worker.postMessage(['translate', source, target, text.split('\n'), id]);
-      localReplies.set(id, resolve);
+      localReplies.set(id, { resolve, model: requestedModel });
+      if (localReplies.size === 1) watchLocalReplies();
     });
   }
 
@@ -110,8 +155,7 @@ function createOverlayTranslator(params, target, options) {
       lastFinal = Promise.resolve();
       for (const request of pendingRequests.values()) request.controller.abort();
       pendingRequests.clear();
-      for (const resolve of localReplies.values()) resolve(null);
-      localReplies.clear();
+      clearLocalReplies();
       options.onCaption(data);
       return;
     }

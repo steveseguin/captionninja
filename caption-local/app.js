@@ -1,5 +1,6 @@
 'use strict';
-const streamId = crypto.randomUUID();
+const createCaptureId = window.CaptionRelay?.createId || (() => crypto.randomUUID());
+const streamId = createCaptureId();
 const $ = id => document.getElementById(id);
 const captureAssetBase = new URL('.', document.currentScript.src);
 if ($('relayAddress') && window.CaptionRelay) {
@@ -10,6 +11,12 @@ if ($('relayAddress') && window.CaptionRelay) {
   if (captureAssetBase.pathname !== '/static/') $('captionSite').value = new URL('.', location.href).href;
 }
 let serviceToken = '';
+function serviceTimeout(ms) {
+  if (AbortSignal.timeout) return AbortSignal.timeout(ms);
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), ms);
+  return controller.signal;
+}
 function serviceFetch(path, options = {}) {
   if (window.captionLocalConnection) return window.captionLocalConnection.fetch(path, options);
   const headers = new Headers(options.headers || {});
@@ -45,7 +52,8 @@ function controls() {
 async function devices() {
   const selected = $('microphone').value;
   const list = await navigator.mediaDevices.enumerateDevices();
-  $('microphone').replaceChildren(new Option('System default', ''));
+  $('microphone').options.length = 0;
+  $('microphone').add(new Option('System default', ''));
   list.filter(d => d.kind === 'audioinput').forEach((d, i) => $('microphone').add(new Option(d.label || `Microphone ${i+1}`, d.deviceId)));
   if ([...$('microphone').options].some(o => o.value === selected)) $('microphone').value = selected;
 }
@@ -110,7 +118,7 @@ async function send(snapshot) {
     try {
       const response = await serviceFetch(`/transcribe?${params}`, {
         method:'POST', headers:{'Content-Type':'application/octet-stream', 'X-Caption-Local':'1', 'X-Request-ID':snapshot.id, 'X-Stream-ID':streamId},
-        body:snapshot.audio.buffer, signal:AbortSignal.timeout(30000)
+        body:snapshot.audio.buffer, signal:serviceTimeout(30000)
       });
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
@@ -144,7 +152,7 @@ async function drain() {
       if (!pending) {
         pending = buffer.snapshot(!running);
         if (!pending) break;
-        pending.id = crypto.randomUUID();
+        pending.id = createCaptureId();
       }
       $('status').textContent = `Transcribing · ${(buffer.length/16000).toFixed(1)}s buffered`;
       currentRequestStarted = performance.now();
@@ -165,7 +173,7 @@ async function drain() {
   } finally {
     if (!running && !stopping && !failed && !pending) {
       await serviceFetch(`/streams/${streamId}`, {method:'DELETE', headers:{'X-Caption-Local':'1'},
-        signal:AbortSignal.timeout(3000)}).catch(() => {});
+        signal:serviceTimeout(3000)}).catch(() => {});
     }
     processing = false; currentRequestStarted = 0; controls();
   }
@@ -244,7 +252,7 @@ $('start').onclick = async () => {
 };
 $('download').onclick = () => {
   const url = URL.createObjectURL(new Blob([transcript.join('\n')], {type:'text/plain;charset=utf-8'}));
-  const a = document.createElement('a'); a.href = url; a.download = `captions-${new Date().toISOString().slice(0,19).replaceAll(':','-')}.txt`; a.click();
+  const a = document.createElement('a'); a.href = url; a.download = `captions-${new Date().toISOString().slice(0,19).replace(/:/g,'-')}.txt`; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 window.addEventListener('beforeunload', event => {
@@ -264,7 +272,7 @@ async function health() {
   if (window.captionLocalConnection && !window.captionLocalConnection.connected) return;
   const revision = window.captionLocalConnection?.revision;
   try {
-    const response = await serviceFetch('/health', {signal:AbortSignal.timeout(5000)});
+    const response = await serviceFetch('/health', {signal:serviceTimeout(5000)});
     if (revision !== window.captionLocalConnection?.revision) return;
     if (response.status === 401) {
       ready = false; $('auth').hidden = !!window.captionLocalConnection;
@@ -280,10 +288,11 @@ async function health() {
     const languages = info.languages || ['en'];
     if (availableLanguages !== languages.join(',')) {
       const previous = $('language').value;
-      const names = new Intl.DisplayNames([navigator.language || 'en'], {type:'language'});
-      const label = code => { try { return names.of(code); } catch (_) { return code; } };
+      const names = Intl.DisplayNames && new Intl.DisplayNames([navigator.language || 'en'], {type:'language'});
+      const label = code => { try { return names ? names.of(code) : code; } catch (_) { return code; } };
       const options = languages.map(code => new Option(label(code), code)).sort((a,b) => a.text.localeCompare(b.text));
-      $('language').replaceChildren(new Option('Detect automatically', 'auto'), ...options);
+      $('language').options.length = 0;
+      $('language').append(new Option('Detect automatically', 'auto'), ...options);
       $('language').value = languages.includes(previous) || previous === 'auto' ? previous : 'en';
       availableLanguages = languages.join(',');
     }

@@ -668,7 +668,25 @@
 			try {
 				var style = document.createElement('style');
 				style.type = 'text/css';
-				style.textContent = `#output, #interm { white-space: nowrap; overflow: hidden; }\n#output span, #interm span { white-space: nowrap; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }`;
+				style.textContent = `
+					body { max-width: 100%; box-sizing: border-box; }
+					#output, #interm { white-space: nowrap; overflow: hidden; }
+					#output span, #interm span {
+						white-space: nowrap;
+						display: inline-block;
+						box-sizing: border-box;
+						max-width: 100%;
+						overflow: hidden;
+						text-overflow: ellipsis;
+					}
+					#output .dual-line, #interm .dual-line { display: inline-flex; }
+					.output .labeled-line {
+						display: inline-grid;
+						grid-template-columns: repeat(2, minmax(0, max-content));
+						max-width: 100%;
+						align-items: start;
+					}
+				`;
 				document.head.appendChild(style);
 			} catch(e) {}
 		}
@@ -915,13 +933,17 @@
 			return "";
 		}
 		const displayText = sanitize(text);
+		let line = `<span>${displayText}</span>`;
 		if (dualOverlay && originalText){
 			const originalClean = sanitize(originalText);
 			if (originalClean && originalClean !== displayText){
-				return `${label}<span class="dual-line"><span class="dual-translation">${displayText}</span><span class="dual-original">${originalClean}</span></span><br/>`;
+				line = `<span class="dual-line"><span class="dual-translation">${displayText}</span><span class="dual-original">${originalClean}</span></span>`;
 			}
 		}
-		return `${label}<span>${displayText}</span><br/>`;
+		if (maxLines && label) {
+			return `<div class="labeled-line">${label}${line}</div><br/>`;
+		}
+		return `${label}${line}<br/>`;
 	}
 	
 	
@@ -933,7 +955,7 @@
 			console.log(data.label);
 			try {
 				data.label = sanitize(data.label);
-				data.label = data.label.replaceAll('_', ' ');
+				data.label = data.label.replace(/_/g, ' ');
 				label = "<span class='label'>"+data.label+": </span>";
 			} catch (e) {
 				return;

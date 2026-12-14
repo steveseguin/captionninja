@@ -18,7 +18,7 @@
       const rms = Math.sqrt(audio.reduce((sum, x) => sum + x*x, 0) / audio.length);
       const voiced = rms >= this.threshold;
       this.quiet = voiced ? 0 : this.quiet + audio.length / 16000;
-      this.speech ||= voiced;
+      this.speech = this.speech || voiced;
       this.parts.push(audio); this.length += audio.length;
       if (!this.speech && this.length > 8000) this.remove(this.length - 8000);
       return rms;

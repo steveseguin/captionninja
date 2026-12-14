@@ -1,9 +1,19 @@
 // MPL-2.0. Opt-in private protocol; never loaded by the caption.ninja home page.
 (function (w) {
   'use strict';
+  function createId() {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    if (!w.isSecureContext) throw new Error('Use HTTPS or localhost for private caption delivery.');
+    // Older browsers have getRandomValues but no randomUUID.
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+  }
   function createPublisher(options) {
     const relay = w.CaptionRelay, url = relay.url(), room = options.room;
-    const identity = crypto.randomUUID(), join = {...relay.join(room, 'write', options.relayToken), protocol: 2};
+    const identity = createId(), join = {...relay.join(room, 'write', options.relayToken), protocol: 2};
     const queue = []; let counter = 0, socket, retry, deadline, poll, manual = false, joined = false;
     let sendTimer, lastSentAt = 0, rateLimitRetries = 0;
     let state = 'idle', drops = 0, retries = 0, epoch = null, uncertain = false;
@@ -142,6 +152,7 @@
       reconnect() { manual = false; clearTimeout(retry); clearTimeout(deadline);
         if (socket) { socket.onclose = null; socket.close(); } connected = false; connect(); }};
   }
+  w.CaptionRelay.createId = createId;
   w.CaptionRelay.createPublisher = createPublisher;
   w.CaptionRelay.subscribe = subscribe;
 })(window);

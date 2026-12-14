@@ -32,6 +32,7 @@
             margin: 0;
             padding: 20px;
             max-width: 1200px;
+            overflow-wrap: anywhere;
             margin: 0 auto;
         }
 
@@ -56,6 +57,7 @@
         .comparison-table {
             width: 100%;
             border-collapse: collapse;
+            overflow-wrap: normal;
             margin: 20px 0;
             background: white;
             box-shadow: var(--card-shadow);
@@ -185,6 +187,7 @@
 
     <h2>Translation Methods Overview</h2>
     
+    <div style="overflow-x: auto;">
     <table class="comparison-table">
         <thead>
             <tr>
@@ -215,6 +218,7 @@
             </tr>
         </tbody>
     </table>
+    </div>
 
     <h2>Method 1: Direct Overlay Translation (Simplest)</h2>
     

@@ -243,6 +243,10 @@
 		  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 		}
 
+		body:not(.streamerbot-mode) .lang-toggle-container:not(.hidden) ~ .control-buttons {
+		  top: 68px;
+		}
+
 		.lang-toggle-container.hidden {
 		  display: none !important;
 		}
@@ -362,6 +366,12 @@
 
 		/* For very small screens */
 		@media (max-width: 480px) {
+		  body:not(.streamerbot-mode) .control-buttons {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			gap: 6px;
+		  }
+
 		  .output {
 			font-size: 1.6em;
 		  }
@@ -780,6 +790,7 @@
 					newurl = window.location.href + '?' +param;
 				}
 				window.history.pushState({path:newurl},'',newurl);
+				urlParams = new URLSearchParams(window.location.search);
 			}
 		} else if (force){
 			if (history.pushState){
@@ -789,8 +800,8 @@
 				} else {
 					href.searchParams.set(para[0].toLowerCase(), para[1]);
 				}
-				log(href.toString());
 				window.history.pushState({path:href.toString()},'',href.toString());
+				urlParams = new URLSearchParams(window.location.search);
 			}
 		}
 	}
@@ -840,7 +851,7 @@
 		//if (isEdge()) {
 		const isRTL = /[\u0591-\u07FF\u200F\u202B\u202E\uFB1D-\uFDFD\uFE70-\uFEFC]/.test(text);
 		if (isRTL) {
-			text = text.replaceAll(/[.,!?،؟؛]/g," ");
+			text = text.replace(/[.,!?،؟؛]/g," ");
 		}
 		//}
 

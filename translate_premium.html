@@ -112,6 +112,7 @@
         }
 
         textarea {
+            box-sizing: border-box;
             width: 100%;
             padding: 10px;
             border: 1px solid #ddd;
@@ -1462,11 +1463,12 @@
                 }
             },
             formatTranslatedText: function(text) {
-                const segments = text.split(/(?<=\.)\s+/);
+                const segments = text.split(/\.\s+/);
                 if (segments.length <= 1) {
                     return `<span>${this.escapeHTML(text)}</span>`;
                 }
-                return segments.map(segment => {
+                return segments.map((segment, index) => {
+                    if (index < segments.length - 1) segment += '.';
                     if (segment.trim()) {
                         return `<span>${this.escapeHTML(segment)}</span>`;
                     }

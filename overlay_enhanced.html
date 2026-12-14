@@ -718,7 +718,7 @@
 			console.log(data.label);
 			try {
 				data.label = sanitize(data.label);
-				data.label = data.label.replaceAll('_', ' ');
+				data.label = data.label.replace(/_/g, ' ');
 				label = "<span class='label'>"+data.label+": </span>";
 			} catch (e) {
 				return;

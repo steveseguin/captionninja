@@ -5,16 +5,16 @@
     "capture-local.html": "e4d718541cd2b85cabfec87f28ec4627619e87ea9c9b1567e8af83adcacd3790",
     "caption-local/LICENSE": "1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5",
     "relay-config.js": "76210b661de54fb2389ab92638f2946bb5fcb93ebb32668087acf853f135188e",
-    "private-relay-client.js": "fe2b9a09fe6d744834a2f175bcd0daa1d9a41f230a7271c5a2384c03f7582b27",
+    "private-relay-client.js": "d46cede3b4b59edf4b1fa5e743fc4a1108805cc4ba477868b9e7854e144cb187",
     "ws-publisher.js": "dfebfa9c711ca9affcd450f21f47259c0076869ae1ca37105a0cc90d42926f6c",
     "caption-local/capture.css": "f05442afbfd1bc75b27e7adadc9a081b8a864724f315d92f96025bbff4cb07ca",
-    "caption-local/app.js": "6c82d10b2085123f3951053e01f8df1507397ae58d9f5e1e4f43dee2ff968bd5",
-    "caption-local/audio-buffer.js": "f50ceff882412d3ebdf60ff1f69be584409f5595c02cd1c640c43a9fa9082334",
+    "caption-local/app.js": "4ad70c9dd0a1c386ce799054a88d3d3e360c3d77fd464f25f7f4cfc4661f0c84",
+    "caption-local/audio-buffer.js": "5d04d70e4c9dcc1648871e67900d74a0dc869ff88dcbd3f2ef38edb605d4992b",
     "caption-local/pcm-worklet.js": "39a1de91ab470f916ec585cfa5f37bfb2f320b66c244fbf5b1e921e583e25dce",
     "caption-local/ws-publisher.js": "dfebfa9c711ca9affcd450f21f47259c0076869ae1ca37105a0cc90d42926f6c",
     "caption-local/relay-config.js": "76210b661de54fb2389ab92638f2946bb5fcb93ebb32668087acf853f135188e",
-    "caption-local/private-relay-client.js": "fe2b9a09fe6d744834a2f175bcd0daa1d9a41f230a7271c5a2384c03f7582b27",
+    "caption-local/private-relay-client.js": "d46cede3b4b59edf4b1fa5e743fc4a1108805cc4ba477868b9e7854e144cb187",
     "caption-local/local-connection.js": "014f553018350765313fb61f6a78df98e7863d9c8c00e3c4f087f915bf59d002",
-    "caption-local/local-page.js": "dfa65c7e574f09db1ab2611823e40e3b875bcf85c11a6a09b469324d008df3e9"
+    "caption-local/local-page.js": "5575f010ee4fdc0268b1e4f9201e98092748c023b15e4bc22796f2294c69a47c"
   }
 }

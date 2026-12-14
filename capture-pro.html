@@ -60,6 +60,17 @@
     label.row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; color: var(--muted); }
     input[type="number"], input[type="text"] { background: #232a36; color: var(--text); border: 1px solid #2d3543; border-radius: 6px; padding: 6px 8px; width: 100%; }
     .footer { padding: 10px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+    @media (max-width: 960px) {
+      .toolbar { flex-wrap: wrap; }
+      .output-wrap { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+      .controls, .viewer { overflow-wrap: anywhere; }
+    }
+    @media (max-width: 600px) {
+      .toolbar { position: static; gap: 6px; }
+      .toolbar button { padding: 8px; }
+      .grid-2 { grid-template-columns: 1fr; }
+      label.row input[type="number"] { width: 6em; }
+    }
   </style>
 </head>
 <body>
@@ -255,7 +266,7 @@
   function sanitize(string) {
     var temp = document.createElement('div'); temp.textContent = string; var text = temp.textContent.substring(0, 500).trim();
     var isRTL = /[\u0591-\u07FF\u200F\u202B\u202E\uFB1D-\uFDFD\uFE70-\uFEFC]/.test(text);
-    if (isRTL) { text = text.replaceAll(/[.,!?،؟؛]/g, ' '); }
+    if (isRTL) { text = text.replace(/[.,!?،؟؛]/g, ' '); }
     text = applyTextRules(text);
     return maskProfanity(text);
   }
