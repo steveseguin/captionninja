@@ -34,7 +34,7 @@ $('connection').onsubmit = async event => {
 $('auth').onsubmit = event => { event.preventDefault(); $('connectionToken').focus(); };
 setInterval(() => {
   const requests = connection.metrics.filter(m => m.route === '/transcribe');
-  const latest = requests.at(-1);
+  const latest = requests[requests.length - 1];
   const inference = connection.lastInference;
   $('diagnostics').textContent = `Buffered audio: ${(buffer.length / 16000).toFixed(1)} s. ` +
     `Pending audio: ${pending ? 'yes' : 'no'}. Failed audio retained: ${failed ? 'yes' : 'no'}. ` +

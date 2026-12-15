@@ -29,6 +29,7 @@
 			bottom:0;
 			overflow:hidden;
 			width: 100%;
+			box-sizing: border-box;
 		}
 
 		.output {
@@ -48,6 +49,12 @@
 			display: block;
 		}
 		
+		#interm .instructions {
+			max-height: calc(100vh - 120px);
+			overflow: auto;
+			overflow-wrap: anywhere;
+		}
+
 		#interm {
 			color:blue;
 			margin:5px;
@@ -71,6 +78,7 @@
 <body>
 	<input type="textarea" id="userinput" />
 	<div id="interm" class="output">
+		<div class="instructions">
 		<font style='color:black;font-size:60%;line-height: 1.4em;' ><div >This is a free-to-use captioning tool.</div></font><font style='color:black;font-size:30%;line-height: 1.4em;' >
 		<div ><br /><br />
 			The output of this app is mirrored here: <a id="shareLink" href="overlay.html" target='_blank'>*ERROR GENERATING LINK*</a>. Add it to OBS as a browser source overlay if wishing to use it for a live stream.
@@ -80,6 +88,7 @@
 			Overlay style options include <code>&amp;nobg</code> or <code>&amp;bg=transparent</code> to remove the black highlight, <code>&amp;bg=COLOR</code> to set it, <code>&amp;color=COLOR</code>, <code>&amp;fontsize=SIZE</code>, <code>&amp;scale=N</code>, <code>&amp;align=center</code>, <code>&amp;valign=top</code>, <code>&amp;shadow=none</code>, and <code>&amp;outline=2&amp;outlinecolor=%23000</code>.
 		</div></font>
 		<br /><br />
+		</div>
 	</div>
 	<div id="output" class="output"></div>
 	<script src="tts-integration.js"></script>

@@ -760,12 +760,18 @@ function loadBergamot(Module) {
       : "_" + x;
   }
 
+  // Caption.Ninja can load multiple models in the same worker. Each
+  // instance must allocate and release strings in its own Wasm memory.
+  var _malloc, _free, ___getTypeName;
   function exportAsmFunctions(asm) {
-    var global_object = this;
     for (var __exportedFunc in asm) {
       var jsname = asmjsMangle(__exportedFunc);
-      global_object[jsname] = Module[jsname] = asm[__exportedFunc];
+      Module[jsname] = asm[__exportedFunc];
+      if (!Module.isolated) this[jsname] = Module[jsname];
     }
+    _malloc = Module._malloc;
+    _free = Module._free;
+    ___getTypeName = Module.___getTypeName;
   }
 
   var wasmTableMirror = [];

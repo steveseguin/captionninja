@@ -156,6 +156,7 @@ function setupCaptionForwarding(actionName, port, targetLanguage, useContext) {
 
   let socket = null;
   let actionId = null;
+  let connectedAt = 0;
   let retry = null;
   let requestId = 0;
   function stop(message) {
@@ -208,6 +209,7 @@ function setupCaptionForwarding(actionName, port, targetLanguage, useContext) {
         const action = Array.isArray(data.actions) && data.actions.find(item => item.name === actionName);
         if (!action || !action.id || action.enabled === false) return stop('Create or enable this action in Streamer.bot, then connect again.');
         actionId = action.id;
+        connectedAt = performance.now();
         status.textContent = 'Connected.';
         if (panel.open) panel.close();
       } else if (String(data.id).startsWith('caption-post-') && data.status !== 'ok') {
@@ -229,8 +231,10 @@ function setupCaptionForwarding(actionName, port, targetLanguage, useContext) {
   };
   window.addEventListener('pagehide', function() { stop('Disconnected.'); });
 
-  return function(text, originalText = '') {
+  return function(text, originalText = '', completedAt = performance.now()) {
     if (!actionId || !socket || socket.readyState !== WebSocket.OPEN) return;
+    // Completed translations can wait for an earlier caption before display.
+    if (completedAt < connectedAt) return;
     const caption = text.replace(/\s+/g, ' ').trim();
     if (!caption) return;
     const originalCaption = originalText.replace(/\s+/g, ' ').trim();

@@ -1,137 +1,146 @@
-const test = require('node:test');
+/* MPL-2.0 */
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
+const test = require('node:test');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { runInNewContext } = require('node:vm');
 
-const page = fs.readFileSync(path.join(__dirname, '../..', process.env.CAPTION_TEST_PAGE || 'overlay.html'), 'utf8');
-const start = page.indexOf('\n\tif (langTo){');
-const end = page.indexOf('\n\t////////', start);
-assert.ok(start >= 0 && end > start, 'local translation setup missing');
-const setup = page.slice(start, end);
+const source = readFileSync(join(__dirname, '../../overlay-translation.js'), 'utf8');
 
-function fixture(dual = false) {
-    const sent = [], rendered = [], forwarded = [], statuses = [];
-    class Worker {
-        postMessage(message) { sent.push(structuredClone(message)); }
+function harness(options = {}) {
+  const workers = [];
+  const captions = [];
+  const translations = [];
+  const timers = new Map();
+  class Worker {
+    constructor() {
+      this.sent = [];
+      workers.push(this);
     }
-    const ctx = {
-        window: { Worker }, Worker, langTo: 'fr', translationProvider: 'local',
-        autoDetectLang: false, forceLocal: true, urlParams: new URLSearchParams(), dualOverlay: dual,
-        processReply: (meta, interim) => rendered.push({ ...meta, interim }),
-        forwardCaption: (...args) => forwarded.push(args),
-        preserveOriginal: (meta, text, interim) => { meta[interim ? 'originalInterm' : 'originalFinal'] = text; },
-        status: text => statuses.push(text), console: { log() {}, warn() {} }, overlayClearGeneration: 0,
-    };
-    vm.createContext(ctx);
-    vm.runInContext('var worker, modelRegistry, version; let supportedFromCodes={}, supportedToCodes={};' + setup + '\nthis.fixtureWorker=worker;', ctx);
-    const worker = ctx.fixtureWorker;
-    return {
-        sent, rendered, forwarded, statuses, ctx,
-        reply: (...data) => worker.onmessage({ data }),
-        caption: (value, interim = false) => ctx.translateCall(value, { [interim ? 'interm' : 'final']: value }, interim),
-    };
+    postMessage(message) { this.sent.push(Array.from(message)); }
+    emit(...data) { this.onmessage?.({ data }); }
+    terminate() { this.terminated = true; }
+  }
+  const context = {
+    window: { Worker }, Worker, console, performance,
+    setTimeout: (fn, ms) => {
+      const timer = Symbol();
+      timers.set(timer, { fn, ms });
+      return timer;
+    },
+    clearTimeout: timer => timers.delete(timer)
+  };
+  runInNewContext(source, context);
+  const caption = context.createOverlayTranslator(new URLSearchParams('fromlang=en'), 'fr', {
+    status() {},
+    onCaption: data => captions.push({ ...data }),
+    onTranslation: (text, original) => translations.push([text, original]),
+    ...options
+  });
+  return { workers, captions, translations, timers, caption };
 }
 
-test('original interim and final captions remain visible before registry and model readiness', async () => {
-    const h = fixture(true);
-    await h.caption('Interim phrase', true);
-    assert.deepEqual(h.rendered.map(x => [x.interm, x.originalInterm, x.interim]), [['Interim phrase', 'Interim phrase', true]]);
-    assert.deepEqual(h.sent, [['import']]);
-    h.reply('import_reply', {}, 'test');
-    await h.caption('Final phrase');
-    assert.deepEqual(h.rendered.map(x => x.final), [undefined, 'Final phrase']);
-    assert.deepEqual(h.sent, [['import'], ['load_model','en','fr']]);
-    assert.deepEqual(h.forwarded, []);
-});
-
-test('ready model handles fresh captions only, retaining normal output and forwarding', async () => {
-    const h = fixture(true);
-    await h.caption('Before readiness');
-    h.reply('import_reply', {}, 'test');
-    h.reply('load_model_reply', 'Model successfully loaded. This model is experimental');
-    await h.caption('Fresh phrase');
-    const translations = h.sent.filter(x => x[0] === 'translate');
-    assert.deepEqual(translations.map(x => x[3]), [['Fresh phrase']]);
-    h.reply('translate_reply', ['Nouvelle phrase'], translations[0][4], false);
-    assert.deepEqual(h.rendered.map(x => [x.final, x.originalFinal]),
-        [['Before readiness', 'Before readiness'], ['Nouvelle phrase', 'Fresh phrase']]);
-    assert.deepEqual(h.forwarded, [['Nouvelle phrase', 'Fresh phrase']]);
-});
-
-test('failed model load continues to show originals and does not forward them', async () => {
-    const h = fixture();
-    h.reply('import_reply', {}, 'test');
-    h.reply('load_model_reply', 'Model loading failed');
-    await h.caption('One phrase');
-    await h.caption('Next phrase');
-    assert.deepEqual(h.rendered.map(x => x.final), ['One phrase','Next phrase']);
-    assert.deepEqual(h.sent, [['import'], ['load_model','en','fr']]);
-    assert.deepEqual(h.forwarded, []);
-});
-
-test('an older model reply cannot release captions for a new source language', async () => {
-    const h = fixture();
-    h.reply('import_reply', {}, 'test');
-    h.ctx.langFrom = 'es';
-    h.ctx.loadModel();
-    h.ctx.langFrom = 'de';
-    h.ctx.loadModel();
-    await h.caption('German during first load');
-    h.reply('load_model_reply', 'Model successfully loaded');
-    assert.deepEqual(h.sent, [['import'], ['load_model','en','fr'], ['load_model','de','fr']]);
-    await h.caption('German during second load');
-    assert.deepEqual(h.rendered.map(x => x.final), ['German during first load','German during second load']);
-    h.reply('load_model_reply', 'Model successfully loaded');
-    await h.caption('German after both loads');
-    assert.deepEqual(h.sent.at(-1).slice(0,4), ['translate','de','fr',['German after both loads']]);
-});
-
-test('an in-flight translation cannot replace a newer visible original', async () => {
-    const h = fixture();
-    h.reply('import_reply', {}, 'test');
-    h.reply('load_model_reply', 'Model successfully loaded');
-    await h.caption('Old English');
-    const old = h.sent.at(-1);
-    h.ctx.langFrom = 'de';
-    h.ctx.loadModel();
-    await h.caption('New German');
-    h.reply('translate_reply', ['Ancien'], old[4], false);
-    assert.deepEqual(h.rendered.map(x => x.final), ['New German']);
-    assert.deepEqual(h.forwarded, []);
-
-    h.reply('load_model_reply', 'Model successfully loaded');
-    await h.caption('Fresh German');
-    h.reply('translate_reply', ['Nouveau'], h.sent.at(-1)[4], false);
-    assert.deepEqual(h.rendered.map(x => x.final), ['New German', 'Nouveau']);
-    assert.deepEqual(h.forwarded, [['Nouveau', 'Fresh German']]);
-});
-
-for (const dual of [false, true]) {
-    for (const interim of [false, true]) {
-        test(`late failed ${interim ? 'interim' : 'final'} cannot redraw a newer original (dual=${dual})`, async () => {
-            const h = fixture(dual);
-            h.reply('import_reply', {}, 'test');
-            h.reply('load_model_reply', 'Model successfully loaded');
-            await h.caption('Old English', interim);
-            const old = h.sent.at(-1);
-            assert.equal(old[0], 'translate');
-
-            h.ctx.langFrom = 'de';
-            h.ctx.loadModel();
-            await h.caption('New German', interim);
-            const statuses = [...h.statuses];
-            // The worker returns an empty string and original metadata on failure.
-            // #38 adds an original-text fallback for that reply. It must also be generation-gated.
-            h.reply('translate_reply', '', old[4], interim);
-
-            const key = interim ? 'interm' : 'final';
-            assert.deepEqual(h.rendered.map(x => x[key]), ['New German']);
-            if (dual) {
-                assert.equal(h.rendered[0][interim ? 'originalInterm' : 'originalFinal'], 'New German');
-            }
-            assert.deepEqual(h.statuses, statuses);
-            assert.deepEqual(h.forwarded, []);
-        });
-    }
+function finals(h) { return h.captions.map(data => data.final); }
+function translated(w, text) {
+  const message = w.sent.at(-1);
+  assert.equal(message[0], 'translate');
+  w.emit('translate_reply', [text], message[4]);
 }
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+test('captions render during import and model download, with no warmup replay', async () => {
+  const h = harness();
+  const w = h.workers[0];
+  h.caption({ interm: 'opening' });
+  await tick();
+  assert.deepEqual(h.captions, [{ interm: 'opening' }]);
+  h.caption({ final: 'opening line' });
+  await tick();
+  assert.deepEqual(h.captions, [{ interm: 'opening' }, { final: 'opening line' }]);
+  assert.deepEqual(w.sent, [['import']]);
+  w.emit('import_reply');
+  h.caption({ final: 'still loading' });
+  h.caption({ final: 'déjà en français', ln: 'fr' });
+  await tick();
+  assert.deepEqual(finals(h).slice(1), ['opening line', 'still loading', 'déjà en français']);
+  assert.deepEqual(w.sent, [['import'], ['load_model', 'en', 'fr']]);
+  assert.equal(h.timers.size, 0);
+  w.emit('load_model_reply', 'Model successfully loaded');
+  await tick();
+  assert.equal(h.captions.length, 4);
+  assert.deepEqual(h.translations, []);
+  const fresh = h.caption({ final: 'fresh', ln: 'en' });
+  translated(w, 'nouveau');
+  await fresh;
+  assert.equal(h.captions.at(-1).final, 'nouveau');
+  assert.deepEqual(h.translations, [['nouveau', 'fresh']]);
+});
+
+test('a load reply cannot mark a different source or failed pair ready', async () => {
+  const h = harness({ useContext: true });
+  const w = h.workers[0];
+  w.emit('import_reply');
+  h.caption({ final: 'eins', ln: 'de' });
+  h.caption({ final: 'hola', ln: 'es' });
+  await tick();
+  assert.deepEqual(finals(h), ['eins', 'hola']);
+  assert.deepEqual(w.sent, [['import'], ['load_model', 'en', 'fr']]);
+  w.emit('load_model_reply', 'Model successfully loaded');
+  assert.deepEqual(w.sent.at(-1), ['load_model', 'es', 'fr']);
+  await h.caption({ final: 'esperando', ln: 'es' });
+  w.emit('load_model_reply', 'Model loading failed');
+  await h.caption({ final: 'sigue', ln: 'es' });
+  assert.deepEqual(w.sent, [['import'], ['load_model', 'en', 'fr'], ['load_model', 'es', 'fr']]);
+  h.caption({ final: 'noch nicht', ln: 'de' });
+  assert.deepEqual(w.sent.at(-1), ['load_model', 'de', 'fr']);
+  w.emit('load_model_reply', 'Model successfully loaded. This model is experimental');
+  const fresh = h.caption({ final: 'heute', ln: 'de' });
+  assert.match(w.sent.at(-1)[3][0], /noch nicht heute/);
+  translated(w, 'aujourd’hui');
+  await fresh;
+  assert.deepEqual(finals(h), ['eins', 'hola', 'esperando', 'sigue', 'noch nicht', 'aujourd’hui']);
+});
+
+test('already-ready inference retains the watchdog and ordered fallback', async () => {
+  const h = harness();
+  const w = h.workers[0];
+  w.emit('import_reply');
+  w.emit('load_model_reply', 'Model successfully loaded');
+  const first = h.caption({ final: 'slow English' });
+  const second = h.caption({ final: 'français', ln: 'fr' });
+  await tick();
+  assert.deepEqual(finals(h), []);
+  assert.equal(h.timers.size, 1);
+  const watchdog = h.timers.values().next().value;
+  assert.equal(watchdog.ms, 30000);
+  watchdog.fn();
+  await Promise.all([first, second]);
+  assert.deepEqual(finals(h), ['slow English', 'français']);
+  assert.equal(w.terminated, true);
+  assert.deepEqual(h.workers[1].sent, [['import']]);
+  h.caption({ final: 'visible again', ln: 'en' });
+  await tick();
+  assert.equal(finals(h).at(-1), 'visible again');
+  assert.deepEqual(h.workers[1].sent, [['import']]);
+});
+
+test('clear ignores an older reply without hiding new warmup captions', async () => {
+  const h = harness();
+  const w = h.workers[0];
+  w.emit('import_reply');
+  w.emit('load_model_reply', 'Model successfully loaded');
+  const old = h.caption({ final: 'old' });
+  const staleId = w.sent.at(-1)[4];
+  h.caption({ final: '', c: true });
+  h.caption({ final: 'neuer Text', ln: 'de' });
+  w.emit('translate_reply', ['obsolete'], staleId);
+  await old;
+  await tick();
+  assert.deepEqual(finals(h), ['', 'neuer Text']);
+  assert.deepEqual(h.translations, []);
+  w.emit('load_model_reply', 'Model successfully loaded');
+  const newCaption = h.caption({ final: 'neues Wort', ln: 'de' });
+  translated(w, 'nouveau mot');
+  await newCaption;
+  assert.deepEqual(finals(h), ['', 'neuer Text', 'nouveau mot']);
+});
