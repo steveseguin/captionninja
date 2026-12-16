@@ -450,7 +450,7 @@
 	 <br />
 	<div class="footer" id="status" role="status"></div>
 	<button type="button" id="retryTranslation" class="toggle-button" hidden>Retry translation</button>
-	<span id="translationQueueFull" hidden>Queue full. New captions skipped.</span>
+	<span id="translationQueueFull" role="status" hidden>Queue full. New captions skipped.</span>
 	<textarea id="input" name="input"></textarea>
 	<br />
 	<div id="output" class="output"></div>
@@ -588,7 +588,8 @@ const rollingInterimFinalizeLeadWords = 6;
 const translationReplyTimeoutMs = 30000;
 const translationImportTimeoutMs = 120000;
 const modelLoadTimeoutMs = 180000; // Allow the worker's 120s asset fetch plus model construction.
-const recoveryQueueLimit = 100;
+const pendingCaptionLimit = 100;
+const pendingCaptionCharacterLimit = 131072;
 const retryTranslation = document.getElementById("retryTranslation");
 const translationQueueFull = document.getElementById("translationQueueFull");
 let startupTimer = null;
@@ -655,24 +656,20 @@ if (window.Worker) {
 function translateCall(text, interm = false) {
 	if ((!worker && !recoveringTranslation) || !text.trim().length) return;
 
-	const translationId = ++translationCounter;
-	const paragraphs = text.split("\n");
-	const lngFrom = langFrom.value;
-	const lngTo = langTo.value;
-	const requestedPair = `${lngFrom}${lngTo}`;
-
-	if (!modelReady || currentModelPair !== requestedPair) {
-		if (interm) return;
-		// Keep the oldest waiting finals in order. Normal model downloads
-		// and translations are unaffected by the recovery limit.
-		if (recoveringTranslation && translationQueue.length >= recoveryQueueLimit) {
-			translationQueueFull.hidden = false;
-			return;
-		}
-	}
+	const requestedPair = `${langFrom.value}${langTo.value}`;
+	if (interm && (!modelReady || currentModelPair !== requestedPair)) return;
 
 	// Finals stay in order. A newer preview or final replaces any waiting preview.
 	discardQueuedInterimTranslations();
+	let pendingCharacters = text.length;
+	for (const pending of pendingTranslations.values()) pendingCharacters += pending.text.length;
+	if (pendingTranslations.size >= pendingCaptionLimit || pendingCharacters > pendingCaptionCharacterLimit) {
+		if (!interm) translationQueueFull.hidden = false;
+		return;
+	}
+
+	const translationId = ++translationCounter;
+	const paragraphs = text.split("\n");
 	translationQueue.push({
 		id: translationId,
 		text: paragraphs,
@@ -1042,7 +1039,6 @@ function handleTranslationMessage(e) {
 		currentTranslationId = 0;
 		status(e.data[1]);
 		modelReady = true;
-		translationQueueFull.hidden = true;
 		isTranslating = false;
 		processTranslationQueue();
 	} else if (e.data[0] === "import_reply" && e.data[1]) {
@@ -1163,6 +1159,7 @@ const loadModel = (restarting = false) => {
 		modelReady = true;
 		translationQueue = [];
 		pendingTranslations.clear();
+		translationQueueFull.hidden = true;
 		isTranslating = false;
 		clearPendingInterimTranslation();
 		resetInterimOutputStabilizer();
