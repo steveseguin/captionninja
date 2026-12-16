@@ -197,7 +197,8 @@ const downloadAsArrayBuffer = async(url, asset) => {
 
   if (!await verifyModelBuffer(buffer, asset)) throw Error(`Translation model verification failed: ${url}`);
   if (cache) {
-    try { await cache.put(url, new Response(buffer)); } catch (_) {}
+    // A verified model can load even if writing it to the browser cache is slow.
+    try { void cache.put(url, new Response(buffer)).catch(() => {}); } catch (_) {}
   }
   return buffer;
 }
