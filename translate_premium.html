@@ -649,15 +649,26 @@
 	                    ? ''
 	                    : (this.elements.providerModelInput.value || '').trim();
 	                const urlParams = new URLSearchParams(window.location.search);
-	                if (window.CaptionTranslationProviders && window.CaptionTranslationProviders.resolveConfig) {
-	                    const resolved = window.CaptionTranslationProviders.resolveConfig(urlParams, {
+	                const providers = window.CaptionTranslationProviders;
+	                if (providers && providers.resolveConfig) {
+	                    const overrides = {
 	                        provider: selectedProvider,
 	                        endpoint: endpoint,
 	                        model: model,
 	                        apiKey: this.state.apiKey || '',
 	                        googleApiKey: (selectedProvider === 'google') ? (this.state.apiKey || '') : '',
 	                        forceLocal: false
-	                    });
+	                    };
+	                    let resolved = providers.resolveConfig(urlParams, overrides);
+	                    if (selectedProvider === 'openai' && !model &&
+	                        (urlParams.has('tmodel') || urlParams.has('translatemodel')) &&
+	                        providers.isHostedOpenAIEndpoint?.(resolved.endpoint)) {
+	                        // The URL seeds the form at startup. Clearing the hosted Model
+	                        // field then uses the default without changing the saved link.
+	                        urlParams.delete('tmodel');
+	                        urlParams.delete('translatemodel');
+	                        resolved = providers.resolveConfig(urlParams, overrides);
+	                    }
 	                    if (!resolved.provider || resolved.provider === 'local') {
 	                        resolved.provider = 'google';
 	                        resolved.providerHint = 'google';
