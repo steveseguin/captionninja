@@ -14,7 +14,8 @@ const registryPair = root => [[latest(root), ver], [registry(root), { ende: {} }
 function workerFixture(workerPath, routes) {
     const requests = [], replies = [];
     const ctx = vm.createContext({
-        URL, self: { location: { href: 'https://example.test' + workerPath + '?ver=35' } },
+        URL, AbortController, setTimeout, clearTimeout,
+        self: { location: { href: 'https://example.test' + workerPath + '?ver=35' } },
         console: { debug() {}, warn() {}, error() {} },
         importScripts() {},
         loadBergamotRuntime: async () => ({ module: {}, modern: true }),
