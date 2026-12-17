@@ -640,6 +640,8 @@
     fetchLanguages,
     buildCacheKey,
     canUseRemoteProvider,
+    isHostedOpenAIEndpoint: endpoint =>
+      resolveOpenAIEndpoint(endpoint, 'chat/completions') === DEFAULTS.openAIBase + '/chat/completions',
     defaults: DEFAULTS
   };
 })(window);
