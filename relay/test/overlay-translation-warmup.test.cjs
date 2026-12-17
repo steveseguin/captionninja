@@ -104,6 +104,8 @@ test('a load reply cannot mark a different source or failed pair ready', async (
 test('already-ready inference retains the watchdog and ordered fallback', async () => {
   const h = harness();
   const w = h.workers[0];
+  const firstImportTimer = h.timers.values().next().value;
+  const oldMessage = w.onmessage;
   w.emit('import_reply');
   w.emit('load_model_reply', 'Model successfully loaded');
   const first = h.caption({ final: 'slow English' });
@@ -118,6 +120,9 @@ test('already-ready inference retains the watchdog and ordered fallback', async 
   assert.deepEqual(finals(h), ['slow English', 'français']);
   assert.equal(w.terminated, true);
   assert.deepEqual(h.workers[1].sent, [['import']]);
+  firstImportTimer?.fn();
+  oldMessage({ data: ['import_reply'] });
+  assert.equal(h.workers[1].terminated, undefined);
   h.caption({ final: 'visible again', ln: 'en' });
   await tick();
   assert.equal(finals(h).at(-1), 'visible again');
@@ -143,4 +148,62 @@ test('clear ignores an older reply without hiding new warmup captions', async ()
   translated(w, 'nouveau mot');
   await newCaption;
   assert.deepEqual(finals(h), ['', 'neuer Text', 'nouveau mot']);
+});
+
+test('an import timeout retires the worker while original captions keep flowing', async () => {
+  const statuses = [];
+  const h = harness({ status: text => statuses.push(text) });
+  const w = h.workers[0];
+  const late = w.onmessage;
+  await h.caption({ final: 'before' });
+  const timer = h.timers.values().next().value;
+  assert.equal(timer?.ms, 120000);
+  await h.caption({ final: '', c: true });
+  assert.equal(h.timers.values().next().value, timer);
+  timer.fn();
+  assert.equal(w.terminated, true);
+  assert.equal(h.timers.size, 0);
+  assert.equal(h.workers.length, 1);
+  assert.equal(statuses.at(-1), 'Local translation startup timed out');
+  late({ data: ['import_reply'] });
+  late({ data: ['load_model_reply', 'Model successfully loaded'] });
+  await h.caption({ final: 'after' });
+  assert.deepEqual(finals(h), ['before', '', 'after']);
+  assert.deepEqual(w.sent, [['import']]);
+  assert.deepEqual(h.translations, []);
+});
+
+test('import just before the deadline cancels it without limiting model download', async () => {
+  const h = harness();
+  const w = h.workers[0];
+  const timer = h.timers.values().next().value;
+  assert.equal(timer?.ms, 120000);
+  w.emit('import_reply');
+  assert.equal(h.timers.size, 0);
+  timer.fn();  // Also harmless if the callback was already queued.
+  assert.equal(w.terminated, undefined);
+  await h.caption({ final: 'still downloading' });
+  w.emit('load_model_reply', 'Model successfully loaded');
+  const fresh = h.caption({ final: 'fresh' });
+  translated(w, 'nouveau');
+  await fresh;
+  assert.deepEqual(finals(h), ['still downloading', 'nouveau']);
+});
+
+test('an import error clears its deadline and cannot restart a retired worker', async () => {
+  const statuses = [];
+  const h = harness({ status: text => statuses.push(text) });
+  const w = h.workers[0];
+  const timer = h.timers.values().next().value;
+  const lateError = w.onerror;
+  assert.equal(timer?.ms, 120000);
+  w.emit('import_error');
+  assert.equal(h.timers.size, 0);
+  assert.equal(w.terminated, true);
+  timer.fn();
+  lateError();
+  assert.deepEqual(statuses, ['Local translation unavailable']);
+  await h.caption({ final: 'original' });
+  assert.deepEqual(finals(h), ['original']);
+  assert.equal(h.workers.length, 1);
 });
