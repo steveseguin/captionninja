@@ -160,15 +160,36 @@ const getRemoteFallbackURL = (url) => {
 // This function downloads file from a url and returns the array buffer
 const downloadAsArrayBuffer = async(url, asset) => {
   let cache = null;
+  let cacheLookupExpired = false;
+  let cacheLookupTimer;
   try {
-    cache = await caches.open("caption-translation-models-v1");
-    const cached = await cache.match(url);
-    if (cached) {
+    // The cache is optional. Its storage operations cannot be aborted, so
+    // ignore late results and let the independently timed fetch proceed.
+    const cacheLookupDeadline = new Promise(resolve => {
+      cacheLookupTimer = setTimeout(() => {
+        cacheLookupExpired = true;
+        resolve(null);
+      }, 5000);
+    });
+    const readCache = async () => {
+      const opened = await caches.open("caption-translation-models-v1");
+      if (cacheLookupExpired) return null;
+      cache = opened;
+      const cached = await cache.match(url);
+      if (cacheLookupExpired || !cached) return null;
       const buffer = await cached.arrayBuffer();
-      if (await verifyModelBuffer(buffer, asset)) return buffer;
-      await cache.delete(url);
-    }
-  } catch (_) {}
+      if (cacheLookupExpired) return null;
+      // A fresh verified write replaces a corrupt entry. Don't delete here:
+      // a late deletion could remove an entry already repaired by a fetch.
+      return await verifyModelBuffer(buffer, asset) ? buffer : null;
+    };
+    const cachedBuffer = await Promise.race([readCache(), cacheLookupDeadline]);
+    if (cachedBuffer) return cachedBuffer;
+  } catch (_) {
+    // Storage failure is a cache miss, not a model failure.
+  } finally {
+    clearTimeout(cacheLookupTimer);
+  }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 120000);
@@ -197,7 +218,8 @@ const downloadAsArrayBuffer = async(url, asset) => {
 
   if (!await verifyModelBuffer(buffer, asset)) throw Error(`Translation model verification failed: ${url}`);
   if (cache) {
-    try { await cache.put(url, new Response(buffer)); } catch (_) {}
+    // A verified model can load even if writing it to the browser cache is slow.
+    try { void cache.put(url, new Response(buffer)).catch(() => {}); } catch (_) {}
   }
   return buffer;
 }
