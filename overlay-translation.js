@@ -21,6 +21,10 @@ function createOverlayTranslator(params, target, options) {
   let requestedSource;
   let requestedModel = 0;
   let loadedModel = 0;
+  let failedLoadSource = null;
+  let retryUsed = false;
+  let retryAfter = 0;
+  const retryCooldownMs = 30000;
   let replyTimer;
   let nextId = 0;
   let latestReady = 0;
@@ -45,6 +49,9 @@ function createOverlayTranslator(params, target, options) {
   function startLocalWorker() {
     requestedSource = null;
     requestedModel = loadedModel = 0;
+    failedLoadSource = null;
+    retryUsed = false;
+    retryAfter = 0;
     worker = new Worker('worker.js?ver=35');
     worker.onmessage = function (event) {
       const [command, result, id] = event.data;
@@ -53,8 +60,14 @@ function createOverlayTranslator(params, target, options) {
         stopLocalWorker();
       } else if (command === 'import_reply') {
         loadModel();
-      } else if (command === 'load_model_reply') {
+      } else if (command === 'load_model_reply' && loadedModel < requestedModel) {
         loadedModel++;
+        if (loadedModel === requestedModel) {
+          const ready = typeof result === 'string' && result.startsWith('Model successfully loaded');
+          failedLoadSource = ready ? null : requestedSource;
+          if (ready) retryUsed = false;
+          else if (!retryUsed) retryAfter = performance.now() + retryCooldownMs;
+        }
         options.status(result);
         watchLocalReplies();
       } else if (command === 'translate_reply' && localReplies.has(id)) {
@@ -107,16 +120,24 @@ function createOverlayTranslator(params, target, options) {
   }
 
   // The worker processes commands in order. A caption can arrive before import_reply.
-  function loadModel() {
-    if (requestedSource === source || sameLanguage()) return;
+  function loadModel(retryFromFinal = false) {
+    if (sameLanguage()) return;
+    if (requestedSource === source) {
+      if (!retryFromFinal || failedLoadSource !== source || retryUsed || performance.now() < retryAfter) return;
+      retryUsed = true;
+    } else {
+      failedLoadSource = null;
+      retryUsed = false;
+    }
     requestedSource = source;
     options.status('Installing model...');
     requestedModel++;
     worker.postMessage(['load_model', source, target]);
   }
 
-  function translateLocal(text, id) {
-    loadModel();
+  function translateLocal(text, id, retryFromFinal) {
+    loadModel(retryFromFinal);
+    if (failedLoadSource === source) return Promise.resolve(null);
     return new Promise(function (resolve) {
       worker.postMessage(['translate', source, target, text.split('\n'), id]);
       localReplies.set(id, { resolve, model: requestedModel });
@@ -192,7 +213,7 @@ function createOverlayTranslator(params, target, options) {
           options.status('Translation error: ' + error.message);
         }
       } else if (worker && !sameLanguage()) {
-        paragraphs = await translateLocal(text, id);
+        paragraphs = await translateLocal(text, id, !interim && Boolean(original));
         if (paragraphs && paragraphs.join('').trim()) {
           translation = paragraphs.join('<br /><br />');
         }
