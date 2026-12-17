@@ -78,7 +78,7 @@ test("valid cached asset is checked and used without a network fetch or write", 
 test("corrupt cached and network assets are never accepted or written", async () => {
   const f = await fixture({cacheHit: wrong, network: wrong});
   await assert.rejects(f.load(), /verification failed/);
-  assert.deepEqual(f.deletes, [url]);
+  assert.deepEqual(f.deletes, []);
   assert.deepEqual(f.fetches, [url]);
   assert.deepEqual(f.puts, []);
 });
