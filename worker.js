@@ -10,6 +10,7 @@ var lastTranslation = null;
 
 const BERGAMOT_RUNTIME_BASE = new URL("thirdparty/bergamot/", self.location.href).href;
 const MODEL_REGISTRY = "registry.json";
+const MODEL_REGISTRY_ROOT_TIMEOUT_MS = 25000;
 const LOCAL_MODEL_ROOT = new URL("models", self.location.href).pathname;
 const REMOTE_MODEL_ROOT = "https://googlestorage.vdo.workers.dev/corsproxy/?apiurl=";
 var rootURL = LOCAL_MODEL_ROOT;
@@ -42,8 +43,12 @@ const initModelRegistry = async () => {
   let lastError = null;
 
   for (const candidateRoot of candidates) {
+    // Give each root one budget for both requests and their response bodies.
+    // A hung local root must not prevent the next configured root from being tried.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), MODEL_REGISTRY_ROOT_TIMEOUT_MS);
     try {
-      let resp = await fetch(`${candidateRoot}/latest.txt`);
+      let resp = await fetch(`${candidateRoot}/latest.txt`, { signal: controller.signal });
       if (!resp.ok) {
         throw Error(`Unable to fetch latest.txt from '${candidateRoot}': HTTP ${resp.status}`);
       }
@@ -52,7 +57,7 @@ const initModelRegistry = async () => {
         throw Error(`Version file from '${candidateRoot}' is empty`);
       }
 
-      resp = await fetch(`${candidateRoot}/${candidateVersion}/${MODEL_REGISTRY}`);
+      resp = await fetch(`${candidateRoot}/${candidateVersion}/${MODEL_REGISTRY}`, { signal: controller.signal });
       if (!resp.ok) {
         throw Error(`Unable to fetch registry.json from '${candidateRoot}': HTTP ${resp.status}`);
       }
@@ -71,6 +76,8 @@ const initModelRegistry = async () => {
     } catch (error) {
       lastError = error;
       console.warn(`Model root '${candidateRoot}' init failed: ${error.message}`);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
