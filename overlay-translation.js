@@ -23,6 +23,7 @@ function createOverlayTranslator(params, target, options) {
   let imported = false;
   let requestedModel = 0;
   let loadedModel = 0;
+  let importTimer;
   let replyTimer;
   let nextId = 0;
   let latestReady = 0;
@@ -48,13 +49,16 @@ function createOverlayTranslator(params, target, options) {
     requestedSource = readySource = null;
     imported = false;
     requestedModel = loadedModel = 0;
-    worker = new Worker('worker.js?ver=35');
-    worker.onmessage = function (event) {
+    const localWorker = worker = new Worker('worker.js?ver=35');
+    localWorker.onmessage = function (event) {
+      if (worker !== localWorker) return;
       const [command, result, id] = event.data;
       if (command === 'import_error') {
         options.status('Local translation unavailable');
         stopLocalWorker();
       } else if (command === 'import_reply') {
+        clearTimeout(importTimer);
+        importTimer = null;
         imported = true;
         loadModel();
       } else if (command === 'load_model_reply' && loadedModel < requestedModel) {
@@ -74,11 +78,18 @@ function createOverlayTranslator(params, target, options) {
         watchLocalReplies();
       }
     };
-    worker.onerror = function () {
+    localWorker.onerror = function () {
+      if (worker !== localWorker) return;
       options.status('Translation worker failed');
       stopLocalWorker();
     };
-    worker.postMessage(['import']);
+    // Own the deadline here so a stalled startup cannot block its own watchdog.
+    importTimer = setTimeout(function () {
+      if (worker !== localWorker || imported) return;
+      options.status('Local translation startup timed out');
+      stopLocalWorker();
+    }, 120000);
+    localWorker.postMessage(['import']);
   }
 
   function clearLocalReplies() {
@@ -89,6 +100,8 @@ function createOverlayTranslator(params, target, options) {
   }
 
   function stopLocalWorker() {
+    clearTimeout(importTimer);
+    importTimer = null;
     clearLocalReplies();
     worker.onmessage = worker.onerror = null;
     worker.terminate();
