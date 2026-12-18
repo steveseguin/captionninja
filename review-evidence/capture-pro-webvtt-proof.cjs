@@ -117,6 +117,25 @@ async function nativeRead(p,text) {
    await p.locator('#speakerTag').evaluate(e=>e.checked=false);
    const plain=await downloadBytes(p,()=>button.click());
    assert.match(plain.content,/01\.234 --> 00:00:02\.345\nA &amp;/);
+   const [,m]=await go(b,o,'before');
+   await saveSpoken(m,'Caption near a chapter marker');
+   const bodyBefore=await m.locator('body').innerText();
+   await m.locator('#btnMark').click();
+   await m.keyboard.press('m');
+   assert.equal((await m.evaluate(()=>window.chapters)).length,2);
+   assert.equal(await m.locator('body').innerText(),bodyBefore);
+   await m.clock.fastForward(31000);
+   const snaps=Object.values(await browserResults(m));
+   assert.equal(snaps.length,1);
+   assert.equal(snaps[0].cues.length,1);
+   assert(!Object.hasOwn(snaps[0],'chapters'));
+   const caps=await downloadBytes(m,()=>m.locator('#btnDownload').click());
+   assert(!caps.content.includes('Chapter 1')&&!caps.content.includes('Chapter 2'));
+   await m.reload();
+   await button(m).click();
+   assert.match(await current(m),/Caption near a chapter marker/);
+   assert.equal(await m.evaluate(()=>window.chapters.length),0);
+   console.log('CAPTURE_CHAPTER_GAP',b.version(),'both entry points, no visible update/export/autosave/recovery');
    console.log('CAPTURE_VTT_PASS',b.version(),'stock SRT, byte-identical default, keyboard VTT, native cue parsing, long word and 24h timing, speaker option');
  }finally{await b.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1;});
