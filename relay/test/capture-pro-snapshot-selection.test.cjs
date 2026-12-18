@@ -38,7 +38,7 @@ function boot(data=new Map(), config={}) {
   const ctx={URL,URLSearchParams,Date:Clock,console,location,history:{replaceState(){}},
     document:{URL:location.href,body:element('body'),
       getElementById:id=>id==='btnRecoverCapture'?nodes.find(x=>x.id===id&&!x.removed)||null:element(id),
-      querySelector:element,createElement:tag=>element(Symbol(tag),tag),addEventListener(){}},
+      querySelector:element,createElement:tag=>element(Symbol(tag),tag),addEventListener(type,f){this[type]=f;}},
     localStorage:storage, SpeechRecognition:Recognition, addEventListener(){},
     confirm:()=>config.confirm!==false,
     setInterval(fn,ms){intervals.push({fn,ms});},setTimeout(){return ++serial;},clearTimeout(){},
@@ -55,6 +55,12 @@ function boot(data=new Map(), config={}) {
     chapterStatus:()=>element('chapterStatus').textContent,
     chapterHidden:()=>element('chapterPanel').hidden,
     tick:ms=>{now+=ms;},
+    key(event,active=null){
+      ctx.document.activeElement=active;
+      let canceled=false;
+      ctx.document.keydown({key:'m',code:'KeyM',preventDefault:()=>{canceled=true;},...event});
+      return canceled;
+    },
     autosave(){const t=intervals.find(x=>x.ms===30000);assert.ok(t);now+=30000;t.fn();}
   };
 }
@@ -164,4 +170,14 @@ test('marking with a failed save keeps a downloadable mark and warns',()=>{
   assert.equal(f.chapterHidden(),false);
   assert.match(f.chapterStatus(),/Local save failed/);
   assert.equal(data.size,0);
+});
+
+test('bare M marks once without intercepting input, repeated or composed text',()=>{
+  const f=boot();f.start();f.tick(100);
+  for(const tagName of ['INPUT','TEXTAREA','SELECT']) assert.equal(f.key({}, {tagName}),false);
+  assert.equal(f.key({}, {tagName:'DIV',isContentEditable:true}),false);
+  for(const flag of ['repeat','ctrlKey','metaKey','altKey','isComposing']) assert.equal(f.key({[flag]:true}),false);
+  assert.equal(f.ctx.chapters.length,0);
+  assert.equal(f.key({key:'M',shiftKey:true},{tagName:'BUTTON'}),true);
+  assert.equal(f.ctx.chapters.length,1);
 });
