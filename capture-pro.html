@@ -110,9 +110,9 @@
     <div class="panel viewer">
       <div id="final" class="final"></div>
       <div id="interm" class="interm"></div>
+      <div id="chapterStatus" role="status" aria-live="polite"></div>
     </div>
 
-    <div id="chapterStatus" role="status" aria-live="polite"></div>
     <section id="chapterPanel" class="panel" aria-labelledby="chapterHeading" hidden>
       <h2 id="chapterHeading">Chapters</h2>
       <ol id="chapterList"></ol>
@@ -493,7 +493,8 @@
     cues = []; chapters = []; elFinal.innerHTML=''; elInterm.textContent=''; lastStopMs=0;
     renderChapterMarks();
     elChapterStatus.textContent = 'Transcript and chapter marks cleared.';
-    if (saveKey) localStorage.removeItem(saveKey);
+    try { if (saveKey) localStorage.removeItem(saveKey); }
+    catch(e) { elChapterStatus.textContent = 'Cleared this tab only. The local backup could not be removed.'; }
     dismissCaptureRecovery();
   });
   document.getElementById('btnDownload').addEventListener('click', function(){ flushSegment(); download('transcription_'+roomID+'_'+(startEpoch||Date.now())+'.srt', buildSrt()); });
@@ -507,7 +508,7 @@
   // Keyboard shortcuts
   document.addEventListener('keydown', function(e){
     var tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase(); if (tag === 'input' || tag === 'textarea') return;
-    if (e.code === 'Space') { e.preventDefault(); document.getElementById('btnToggle').click(); }
+    if (e.code === 'Space' && tag !== 'button' && tag !== 'select') { e.preventDefault(); document.getElementById('btnToggle').click(); }
     if (e.ctrlKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); document.getElementById('btnDownload').click(); }
     if (e.ctrlKey && (e.key === 'l' || e.key === 'L')) { e.preventDefault(); navigator.clipboard.writeText(overlayUrl); }
     if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'm' || e.key === 'M')) { e.preventDefault(); markChapter(); }
