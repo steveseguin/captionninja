@@ -132,7 +132,7 @@ async function nativeRead(p,text) {
    const caps=await downloadBytes(m,()=>m.locator('#btnDownload').click());
    assert(!caps.content.includes('Chapter 1')&&!caps.content.includes('Chapter 2'));
    await m.reload();
-   await button(m).click();
+   await m.getByRole('button',{name:'Recover last session',exact:true}).click();
    assert.match(await current(m),/Caption near a chapter marker/);
    assert.equal(await m.evaluate(()=>window.chapters.length),0);
    console.log('CAPTURE_CHAPTER_GAP',b.version(),'both entry points, no visible update/export/autosave/recovery');
