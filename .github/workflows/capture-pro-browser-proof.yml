@@ -1,0 +1,26 @@
+name: Replay Capture Pro recovery in browser storage
+on:
+  push:
+    branches: [dot/capture-pro-browser-recovery-proof]
+    paths: ['.github/workflows/capture-pro-browser-proof.yml','review-evidence/capture-pro-browser-proof.cjs']
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22'
+      - name: Fetch pinned revisions
+        run: git fetch --no-tags origin 763938fe6f8871a13052302baa89ccaccf0b801f 7f3c9cf370c87b58de92ada7b0ec2026fcb17426 0bd694ec50feeae919c28af71804063a47a944e3
+      - name: Install pinned Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/capture-proof" playwright@1.56.1
+          "$RUNNER_TEMP/capture-proof/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Exercise simulated time and actual browser storage
+        run: PLAYWRIGHT_DIR="$RUNNER_TEMP/capture-proof/node_modules/playwright" node review-evidence/capture-pro-browser-proof.cjs
