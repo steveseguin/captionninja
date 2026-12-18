@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const http=require('node:http');
 const {execFileSync}=require('node:child_process');
 const {chromium}=require(process.env.PLAYWRIGHT_DIR);
-const [base,fix]=["763938fe6f8871a13052302baa89ccaccf0b801f","85cff482c5f6561c3b6fcae4a0b7d8ac1997e29f"];
+const [base,fix]=["763938fe6f8871a13052302baa89ccaccf0b801f","0a3db948fed9374645f1b39c153efa259975277c"];
 const show=(ref,f)=>execFileSync('git',['show',ref+':'+f],{encoding:'utf8',maxBuffer:8*1024*1024});
 const pages={before:show(base,'capture-pro.html'),after:show(fix,'capture-pro.html')};
 const publisher='window.createWSPublisher=()=>({connect(){},publish(){}});';
@@ -117,6 +117,14 @@ async function nativeRead(p,text) {
    await p.locator('#speakerTag').evaluate(e=>e.checked=false);
    const plain=await downloadBytes(p,()=>button.click());
    assert.match(plain.content,/01\.234 --> 00:00:02\.345\nA &amp;/);
+   await choice.selectOption('txt');
+   const txt=await downloadBytes(p,async()=>{
+     await button.focus();
+     await p.keyboard.press('Control+s');
+   });
+   assert.match(txt.name,/\.txt$/);
+   assert.equal(txt.content,data.map(c=>c.text).join('\n')+'\n');
+   console.log('CAPTURE_TXT_PASS',b.version(),'real plain-text bytes; punctuation preserved and timestamps omitted');
    const [,m]=await go(b,o,'before');
    await saveSpoken(m,'Caption near a chapter marker');
    const bodyBefore=await m.locator('body').innerText();

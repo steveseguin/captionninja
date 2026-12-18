@@ -1,4 +1,4 @@
-name: Verify Capture Pro SRT and WebVTT downloads
+name: Verify Capture Pro SRT, WebVTT and plain-text downloads
 on:
   push:
     branches: [dot/capture-pro-webvtt-browser-proof]
@@ -17,7 +17,7 @@ jobs:
         with:
           node-version: '22'
       - name: Fetch exact sources
-        run: git fetch --no-tags origin 763938fe6f8871a13052302baa89ccaccf0b801f 85cff482c5f6561c3b6fcae4a0b7d8ac1997e29f
+        run: git fetch --no-tags origin 763938fe6f8871a13052302baa89ccaccf0b801f 0a3db948fed9374645f1b39c153efa259975277c
       - name: Install pinned Chromium
         run: |
           npm install --prefix "$RUNNER_TEMP/export-proof" playwright@1.56.1
@@ -26,12 +26,3 @@ jobs:
         run: |
           echo "CAP_VTT_TREE $(git rev-parse HEAD^{tree})"
           PLAYWRIGHT_DIR="$RUNNER_TEMP/export-proof/node_modules/playwright" node review-evidence/capture-pro-webvtt-proof.cjs
-      - name: Record screenshots
-        if: always()
-        run: |
-          shopt -s nullglob
-          for f in evidence/*.png; do
-            echo "CAP_VTT_IMAGE_BEGIN $(basename "$f")"
-            base64 -w 120 "$f"
-            echo CAP_VTT_IMAGE_END
-          done
