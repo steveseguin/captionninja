@@ -69,7 +69,7 @@ const latest=p=>browserResults(p).then(x=>Object.values(x).sort((a,b)=>b.ts-a.ts
    await mark(baseline);
    assert.equal(await baseline.locator('#chapterPanel').count(),0);
    assert.equal((await latest(baseline)).chapters,undefined);
-   await baseline.screenshot({path:evidence+'/before.png',animations:'disabled'});
+   await baseline.screenshot({path:evidence+'/before.png',animations:'disabled',fullPage:true});
    await old.close();
    const [ctx,p]=await go(b,o,'after');
    await mark(p);
@@ -83,7 +83,7 @@ const latest=p=>browserResults(p).then(x=>Object.values(x).sort((a,b)=>b.ts-a.ts
    const snapshot=await latest(p); assert.equal(snapshot.chapters.length,2);
    assert.equal(snapshot.cues.length,1);
    assert(snapshot.chapters[1].ms>snapshot.chapters[0].ms);
-   await p.screenshot({path:evidence+'/after.png',animations:'disabled'});
+   await p.screenshot({path:evidence+'/after.png',animations:'disabled',fullPage:true});
    const file=await downloadBytes(p,async()=>{
      await p.locator('#btnDownloadChapters').focus();
      await p.keyboard.press('Space');
