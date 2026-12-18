@@ -118,11 +118,24 @@
     // WS
     let socket;
     function connect(){
-      socket = new WebSocket('wss://api.caption.ninja:443');
-      socket.onopen = function(){ socket.send(JSON.stringify({join: roomID})); };
-      socket.onclose = function(){ setTimeout(connect, 1000); };
-      socket.onerror = function(){ setTimeout(connect, 1500); };
-      socket.onmessage = function(ev){ try{ const data = JSON.parse(ev.data); handleMessage(data); }catch(e){} };
+      const current = new WebSocket('wss://api.caption.ninja:443');
+      socket = current;
+      function reconnect(delay) {
+        if (socket !== current) return;
+        // Retire this socket before close can fire another callback.
+        socket = null;
+        if (current.readyState < WebSocket.CLOSING) current.close();
+        setTimeout(connect, delay);
+      }
+      current.onopen = function(){
+        if (socket === current) current.send(JSON.stringify({join: roomID}));
+      };
+      current.onclose = function(){ reconnect(1000); };
+      current.onerror = function(){ reconnect(1500); };
+      current.onmessage = function(ev){
+        if (socket !== current) return;
+        try { handleMessage(JSON.parse(ev.data)); } catch(e) {}
+      };
     }
     connect();
 
