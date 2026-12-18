@@ -1,0 +1,37 @@
+name: Verify Capture Pro chapter persistence
+on:
+  push:
+    branches: [dot/capture-pro-chapter-browser-proof]
+    paths: ['.github/workflows/capture-pro-chapter-proof.yml','review-evidence/capture-pro-chapter-proof.cjs']
+permissions:
+  contents: read
+jobs:
+  capture-chapters:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22'
+      - name: Fetch exact sources
+        run: git fetch --no-tags origin 7f3c9cf370c87b58de92ada7b0ec2026fcb17426 5cd10c18e36ea06da3e4babed1f24cb7239a9373
+      - name: Install pinned Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/chapter-proof" playwright@1.56.1
+          "$RUNNER_TEMP/chapter-proof/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Test chapter controls, recovery and the marker download
+        run: |
+          echo "CHAPTER_TREE $(git rev-parse HEAD^{tree})"
+          PLAYWRIGHT_DIR="$RUNNER_TEMP/chapter-proof/node_modules/playwright" node review-evidence/capture-pro-chapter-proof.cjs
+      - name: Record screenshots
+        if: always()
+        run: |
+          shopt -s nullglob
+          for f in evidence/*.png; do
+            echo "CHAPTER_IMAGE_BEGIN $(basename "$f")"
+            base64 -w 120 "$f"
+            echo CHAPTER_IMAGE_END
+          done
