@@ -30,7 +30,7 @@ function boot(data=new Map(), config={}) {
   }
   const storage=Object.fromEntries(data);
   storage.getItem=k=>data.get(k)??null;
-  storage.setItem=(k,v)=>{data.set(k,v);storage[k]=v;};
+  storage.setItem=(k,v)=>{if(config.failSave)throw new Error('fixture storage full');data.set(k,v);storage[k]=v;};
   storage.removeItem=k=>{data.delete(k);delete storage[k];};
   class Clock extends Date{static now(){return now;}}
   class Recognition{start(){} stop(){}}
@@ -38,7 +38,7 @@ function boot(data=new Map(), config={}) {
   const ctx={URL,URLSearchParams,Date:Clock,console,location,history:{replaceState(){}},
     document:{URL:location.href,body:element('body'),
       getElementById:id=>id==='btnRecoverCapture'?nodes.find(x=>x.id===id&&!x.removed)||null:element(id),
-      querySelector:element,createElement:tag=>element(Symbol(tag),tag),addEventListener(){}},
+      querySelector:element,createElement:tag=>element(Symbol(tag),tag),addEventListener(type,f){this[type]=f;}},
     localStorage:storage, SpeechRecognition:Recognition, addEventListener(){},
     confirm:()=>config.confirm!==false,
     setInterval(fn,ms){intervals.push({fn,ms});},setTimeout(){return ++serial;},clearTimeout(){},
@@ -51,6 +51,16 @@ function boot(data=new Map(), config={}) {
     visible:()=>element('final').innerHTML,
     start:()=>element('btnToggle').press(),
     clear:()=>element('btnClear').press(),
+    mark:()=>element('btnMark').press(),
+    chapterStatus:()=>element('chapterStatus').textContent,
+    chapterHidden:()=>element('chapterPanel').hidden,
+    tick:ms=>{now+=ms;},
+    key(event,active=null){
+      ctx.document.activeElement=active;
+      let canceled=false;
+      ctx.document.keydown({key:'m',code:'KeyM',preventDefault:()=>{canceled=true;},...event});
+      return canceled;
+    },
     autosave(){const t=intervals.find(x=>x.ms===30000);assert.ok(t);now+=30000;t.fn();}
   };
 }
@@ -117,4 +127,57 @@ test('a snapshot changed by another tab is not restored by an old prompt',()=>{
   const k=key(1600000000000),f=boot(new Map([[k,json('Initial text')]])),btn=f.button();
   f.data.set(k,json('Changed text',1600000002000));btn.press();
   assert.equal(f.visible(),'');assert.equal(f.ctx.cues.length,0);assert.equal(f.button(),undefined);
+});
+
+test('chapter-only session saves immediately and can recover, continue and clear',()=>{
+  const data=new Map(), a=boot(data);
+  a.mark();
+  assert.match(a.chapterStatus(),/Start capture/);
+  a.start(); a.tick(2500); a.mark();
+  const k=a.ctx.saveKey;
+  assert.deepEqual(JSON.parse(data.get(k)).chapters,[{ms:2500,label:'Chapter 1'}]);
+  assert.equal(a.chapterHidden(),false);
+  const b=boot(data);
+  assert.match(b.button().textContent,/0 cues, 1 chapter/);
+  b.button().press(); b.tick(1000); b.mark();
+  assert.deepEqual(JSON.parse(data.get(k)).chapters,[{ms:2500,label:'Chapter 1'},{ms:3500,label:'Chapter 2'}]);
+  b.clear(); assert.equal(data.has(k),false); assert.equal(b.chapterHidden(),true);
+  b.autosave();
+  assert.equal(boot(data).button(),undefined);
+});
+
+test('the recovery clock uses the furthest existing cue or chapter',()=>{
+  const k=key(1500000000000), data=new Map([[k,JSON.stringify({cues:[
+    {startMs:1000,endMs:9000,text:'Later cue'},
+    {startMs:500,endMs:3000,text:'Earlier cue'}
+  ],chapters:[{ms:4500,label:'Chapter 1'}]})]]);
+  const b=boot(data);b.button().press();b.mark();
+  assert.equal(JSON.parse(data.get(k)).chapters[1].ms,9000);
+});
+
+test('bad markers do not block recovery of valid captions',()=>{
+  const k=key(1500000000000), data=new Map([[k,JSON.stringify({cues:capture('Intact cue'),
+    chapters:[{ms:-5,label:'Invalid'},null,{ms:1700,label:'Chapter 1'}]})]]);
+  const b=boot(data);recover(b,k,'Intact cue');
+  assert.equal(b.ctx.chapters.length,1);
+  assert.equal(b.ctx.chapters[0].ms,1700);
+});
+
+test('marking with a failed save keeps a downloadable mark and warns',()=>{
+  const data=new Map(), f=boot(data,{failSave:true});
+  f.start();f.tick(170);f.mark();
+  assert.equal(f.ctx.chapters.length,1);
+  assert.equal(f.chapterHidden(),false);
+  assert.match(f.chapterStatus(),/Local save failed/);
+  assert.equal(data.size,0);
+});
+
+test('bare M marks once without intercepting input, repeated or composed text',()=>{
+  const f=boot();f.start();f.tick(100);
+  for(const tagName of ['INPUT','TEXTAREA','SELECT']) assert.equal(f.key({}, {tagName}),false);
+  assert.equal(f.key({}, {tagName:'DIV',isContentEditable:true}),false);
+  for(const flag of ['repeat','ctrlKey','metaKey','altKey','isComposing']) assert.equal(f.key({[flag]:true}),false);
+  assert.equal(f.ctx.chapters.length,0);
+  assert.equal(f.key({key:'M',shiftKey:true},{tagName:'BUTTON'}),true);
+  assert.equal(f.ctx.chapters.length,1);
 });
