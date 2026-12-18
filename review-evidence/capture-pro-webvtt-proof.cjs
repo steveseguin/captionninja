@@ -82,7 +82,7 @@ async function nativeRead(p,text) {
    assert.equal(await baseline.locator('#exportFormat').count(),0);
    const old=await downloadBytes(baseline,()=>baseline.locator('#btnDownload').click());
    assert.match(old.name,/\.srt$/);
-   await baseline.screenshot({path:shots+'/before.png',animations:'disabled'});
+   await baseline.locator('.toolbar').screenshot({path:shots+'/before.png',animations:'disabled'});
    const [,p]=await go(b,o,'after');
    await saveSpoken(p,'A test caption');
    const choice=p.getByLabel('Format',{exact:true}), button=p.locator('#btnDownload');
@@ -97,7 +97,7 @@ async function nativeRead(p,text) {
    const fixed=await downloadBytes(p,()=>button.click());
    assert.equal(control.content,fixed.content);
    await choice.selectOption('vtt');
-   await p.screenshot({path:shots+'/after.png',animations:'disabled'});
+   await p.locator('.toolbar').screenshot({path:shots+'/after.png',animations:'disabled'});
    const data=[
       {startMs:1234,endMs:2345,text:'A & B <text> --> end'},
       {startMs:3456,endMs:4567,text:'A'.repeat(70)},
