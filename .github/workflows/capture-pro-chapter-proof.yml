@@ -9,6 +9,10 @@ jobs:
   capture-chapters:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
+    env:
+      GIT_CONFIG_COUNT: '1'
+      GIT_CONFIG_KEY_0: http.version
+      GIT_CONFIG_VALUE_0: HTTP/1.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
