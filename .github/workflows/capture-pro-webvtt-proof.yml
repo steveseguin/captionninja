@@ -1,0 +1,37 @@
+name: Verify Capture Pro SRT and WebVTT downloads
+on:
+  push:
+    branches: [dot/capture-pro-webvtt-browser-proof]
+    paths: ['.github/workflows/capture-pro-webvtt-proof.yml','review-evidence/capture-pro-webvtt-proof.cjs']
+permissions:
+  contents: read
+jobs:
+  capture-webvtt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22'
+      - name: Fetch exact sources
+        run: git fetch --no-tags origin 763938fe6f8871a13052302baa89ccaccf0b801f 85cff482c5f6561c3b6fcae4a0b7d8ac1997e29f
+      - name: Install pinned Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/export-proof" playwright@1.56.1
+          "$RUNNER_TEMP/export-proof/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Test page and downloaded caption files
+        run: |
+          echo "CAP_VTT_TREE $(git rev-parse HEAD^{tree})"
+          PLAYWRIGHT_DIR="$RUNNER_TEMP/export-proof/node_modules/playwright" node review-evidence/capture-pro-webvtt-proof.cjs
+      - name: Record screenshots
+        if: always()
+        run: |
+          shopt -s nullglob
+          for f in evidence/*.png; do
+            echo "CAP_VTT_IMAGE_BEGIN $(basename "$f")"
+            base64 -w 120 "$f"
+            echo CAP_VTT_IMAGE_END
+          done
