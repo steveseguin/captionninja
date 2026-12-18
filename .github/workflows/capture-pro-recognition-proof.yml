@@ -87,3 +87,17 @@ jobs:
           })().catch(e=>{console.error(e);process.exitCode=1;});
           
           CAPTURE_FIXTURE_JS
+
+  evidence-tree:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: 7979e23592d8506643ad8562292d3c7ae33f0559
+      - run: node --test relay/test/capture-pro-recognition-retry.test.cjs
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: echo "CAP_DENY_TREE $(git rev-parse 'HEAD^{tree}')"
