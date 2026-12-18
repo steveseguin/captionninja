@@ -32,7 +32,7 @@ function setup(mode) {
     sanitize: v => v, parseInt, elPauseMs: { value: '600' }, elInterm: {}, wsPublisher: null,
     startEpoch: null, saveKey: null, roomID: 'room', myLang: 'en-US',
     isPaused: false, isRunning: false, recRestartTimer: null, recognition: null,
-    recBackoff: 700, agg: { open: false, startMs: null, lastMs: null, text: '' }, lastStopMs: 0
+    recBackoff: 700, silenceTimer: null, agg: { open: false, startMs: null, lastMs: null, text: '' }, lastStopMs: 0
   };
   vm.runInNewContext(source + toggle, box);
   return { box, button, instances, statuses, timers, starts: () => starts, stops: () => stops };
