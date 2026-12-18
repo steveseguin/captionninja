@@ -250,10 +250,20 @@
 
     let socket; let counter=0; let label = urlParams.get('label') || false;
     function connectWebSocket(){
-      socket = new WebSocket("wss://api.caption.ninja:443");
-      socket.onopen = function(){ socket.send(JSON.stringify({join: roomID})); };
-      socket.onclose = function(){ setTimeout(connectWebSocket, 1000); };
-      socket.onerror = function(){ setTimeout(connectWebSocket, 2000); };
+      const current = new WebSocket("wss://api.caption.ninja:443");
+      socket = current;
+      function reconnect(delay) {
+        if (socket !== current) return;
+        // An error and its close event must not schedule separate replacements.
+        socket = null;
+        if (current.readyState < WebSocket.CLOSING) current.close();
+        setTimeout(connectWebSocket, delay);
+      }
+      current.onopen = function(){
+        if (socket === current) current.send(JSON.stringify({join: roomID}));
+      };
+      current.onclose = function(){ reconnect(1000); };
+      current.onerror = function(){ reconnect(2000); };
     }
     connectWebSocket();
 
