@@ -309,13 +309,13 @@
     var seconds = Math.floor(ms / 1000);
     return String(Math.floor(seconds / 3600)).padStart(2, '0') + ':' +
       String(Math.floor(seconds / 60) % 60).padStart(2, '0') + ':' +
-      String(seconds % 60).padStart(2, '0') + '.' + String(ms % 1000).padStart(3, '0');
+      String(seconds % 60).padStart(2, '0') + '.' + String(Math.floor(ms % 1000)).padStart(3, '0');
   }
   function buildVtt() {
     var out = 'WEBVTT\n\n';
     for (var i = 0; i < cues.length; i++) {
       var c = cues[i];
-      var text = (elSpeaker.checked ? '>> ' : '') + wrapLines(c.text, parseInt(elLineLen.value || '42'));
+      var text = (elSpeaker.checked ? '>> ' : '') + wrapLines(c.text, parseInt(elLineLen.value || '42')).trim();
       text = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
       out += formatVttTime(c.startMs) + ' --> ' + formatVttTime(c.endMs) + '\n' + text + '\n\n';
     }
