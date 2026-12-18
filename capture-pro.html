@@ -507,11 +507,13 @@
 
   // Keyboard shortcuts
   document.addEventListener('keydown', function(e){
-    var tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase(); if (tag === 'input' || tag === 'textarea') return;
-    if (e.code === 'Space' && tag !== 'button' && tag !== 'select') { e.preventDefault(); document.getElementById('btnToggle').click(); }
+    var active = document.activeElement;
+    var tag = (active && active.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || (active && active.isContentEditable)) return;
+    if (e.code === 'Space' && tag !== 'button') { e.preventDefault(); document.getElementById('btnToggle').click(); }
     if (e.ctrlKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); document.getElementById('btnDownload').click(); }
     if (e.ctrlKey && (e.key === 'l' || e.key === 'L')) { e.preventDefault(); navigator.clipboard.writeText(overlayUrl); }
-    if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'm' || e.key === 'M')) { e.preventDefault(); markChapter(); }
+    if (!e.repeat && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'm' || e.key === 'M')) { e.preventDefault(); markChapter(); }
   });
 
   // Persist every 30s
