@@ -112,6 +112,13 @@
       <div id="interm" class="interm"></div>
     </div>
 
+    <div id="chapterStatus" role="status" aria-live="polite"></div>
+    <section id="chapterPanel" class="panel" aria-labelledby="chapterHeading" hidden>
+      <h2 id="chapterHeading">Chapters</h2>
+      <ol id="chapterList"></ol>
+      <button id="btnDownloadChapters" type="button">Download chapter marks</button>
+    </section>
+
     <div id="settings" class="panel settings">
       <div class="grid-2">
         <div>
@@ -209,6 +216,9 @@
   var elRoom = document.getElementById('roomCode');
   var elLang = document.getElementById('lang');
   var elFinal = document.getElementById('final');
+  var elChapterStatus = document.getElementById('chapterStatus');
+  var elChapterPanel = document.getElementById('chapterPanel');
+  var elChapterList = document.getElementById('chapterList');
   var elInterm = document.getElementById('interm');
   var elPauseMs = document.getElementById('pauseMs');
   var elLineLen = document.getElementById('lineLen');
@@ -314,7 +324,11 @@
     var a = document.createElement('a'); a.href = 'data:text/plain;charset=utf-8,'+encodeURIComponent(text); a.download = name; a.style.display='none'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
   }
   function saveSnapshot() {
-    try { if (!saveKey) return; localStorage.setItem(saveKey, JSON.stringify({ ts: Date.now(), cues: cues })); } catch(e) {}
+    try {
+      if (!saveKey) return false;
+      localStorage.setItem(saveKey, JSON.stringify({ ts: Date.now(), cues: cues, chapters: chapters }));
+      return true;
+    } catch(e) { return false; }
   }
 
   function startRecognition(){
@@ -430,6 +444,30 @@
     navigator.clipboard.writeText(text).catch(function(){});
   };
 
+  function formatChapterTime(ms) {
+    var seconds = Math.floor(ms / 1000);
+    return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+      .map(value => String(value).padStart(2, '0')).join(':') + '.' + String(ms % 1000).padStart(3, '0');
+  }
+  function renderChapterMarks() {
+    elChapterList.textContent = '';
+    chapters.forEach(chapter => {
+      var li = document.createElement('li');
+      li.textContent = formatChapterTime(chapter.ms) + ' ' + chapter.label;
+      elChapterList.appendChild(li);
+    });
+    elChapterPanel.hidden = chapters.length === 0;
+  }
+  function markChapter() {
+    if (!startEpoch) { elChapterStatus.textContent = 'Start capture before marking a chapter.'; return; }
+    var ms = Math.max(Date.now() - startEpoch, lastStopMs, chapters.length ? chapters[chapters.length - 1].ms : 0);
+    var chapter = { ms: ms, label: 'Chapter ' + (chapters.length + 1) };
+    chapters.push(chapter);
+    renderChapterMarks();
+    elChapterStatus.textContent = saveSnapshot() ? 'Marked ' + chapter.label + ' at ' + formatChapterTime(ms) + '.' :
+      'Marked ' + chapter.label + ' in this tab only. Local save failed; download the chapter marks before leaving.';
+  }
+
   // Controls
   document.getElementById('btnToggle').addEventListener('click', function(){
     if (!isRunning || isPaused) {
@@ -452,11 +490,19 @@
     if (silenceTimer !== null) clearTimeout(silenceTimer);
     silenceTimer = null;
     agg.open = false; agg.startMs = null; agg.lastMs = null; agg.text = '';
-    cues = []; chapters = []; elFinal.innerHTML=''; elInterm.textContent=''; lastStopMs=0; localStorage.removeItem(saveKey);
+    cues = []; chapters = []; elFinal.innerHTML=''; elInterm.textContent=''; lastStopMs=0;
+    renderChapterMarks();
+    elChapterStatus.textContent = 'Transcript and chapter marks cleared.';
+    if (saveKey) localStorage.removeItem(saveKey);
     dismissCaptureRecovery();
   });
   document.getElementById('btnDownload').addEventListener('click', function(){ flushSegment(); download('transcription_'+roomID+'_'+(startEpoch||Date.now())+'.srt', buildSrt()); });
-  document.getElementById('btnMark').addEventListener('click', function(){ var now = Date.now(); if (!startEpoch) return; var rel = now - startEpoch; chapters.push({ ms: rel, label: 'Chapter '+(chapters.length+1) }); });
+  document.getElementById('btnMark').addEventListener('click', markChapter);
+  document.getElementById('btnDownloadChapters').addEventListener('click', function(){
+    if (!chapters.length) return;
+    var lines = chapters.map(chapter => formatChapterTime(chapter.ms) + '\t' + chapter.label.replace(/[\t\r\n]+/g, ' '));
+    download('chapters_' + roomID + '_' + (startEpoch || Date.now()) + '.txt', lines.join('\n') + '\n');
+  });
 
   // Keyboard shortcuts
   document.addEventListener('keydown', function(e){
@@ -464,7 +510,7 @@
     if (e.code === 'Space') { e.preventDefault(); document.getElementById('btnToggle').click(); }
     if (e.ctrlKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); document.getElementById('btnDownload').click(); }
     if (e.ctrlKey && (e.key === 'l' || e.key === 'L')) { e.preventDefault(); navigator.clipboard.writeText(overlayUrl); }
-    if (e.key === 'm' || e.key === 'M') { e.preventDefault(); document.getElementById('btnMark').click(); }
+    if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'm' || e.key === 'M')) { e.preventDefault(); markChapter(); }
   });
 
   // Persist every 30s
@@ -481,12 +527,16 @@
       var raw = localStorage.getItem(key);
       if (raw === null) return null;
       var data = JSON.parse(raw);
-      if (!data || !Array.isArray(data.cues) || !data.cues.length || !data.cues.every(cue =>
+      if (!data || !Array.isArray(data.cues) || !data.cues.every(cue =>
         cue && typeof cue.text === 'string' && cue.text.trim() &&
         Number.isFinite(cue.startMs) && Number.isFinite(cue.endMs) &&
         cue.startMs >= 0 && cue.endMs >= cue.startMs)) return null;
+      var marks = Array.isArray(data.chapters) ? data.chapters.filter(chapter =>
+        chapter && Number.isSafeInteger(chapter.ms) && chapter.ms >= 0 &&
+        typeof chapter.label === 'string' && chapter.label.trim()) : [];
+      if (!data.cues.length && !marks.length) return null;
       var savedAt = Number.isFinite(data.ts) && data.ts > 0 ? data.ts : Number(suffix);
-      return { key: key, raw: raw, savedAt: savedAt, startedAt: Number(suffix), cues: data.cues };
+      return { key: key, raw: raw, savedAt: savedAt, startedAt: Number(suffix), cues: data.cues, chapters: marks };
     } catch(e) { return null; }
   }
 
@@ -513,7 +563,9 @@
     if (!saved) return;
     var btn = document.createElement('button');
     btn.id = 'btnRecoverCapture';
-    btn.textContent = 'Recover saved transcript (' + saved.cues.length + (saved.cues.length === 1 ? ' cue)' : ' cues)');
+    var label = saved.cues.length + (saved.cues.length === 1 ? ' cue' : ' cues');
+    if (saved.chapters.length) label += ', ' + saved.chapters.length + (saved.chapters.length === 1 ? ' chapter' : ' chapters');
+    btn.textContent = 'Recover saved transcript (' + label + ')';
     btn.title = 'Saved ' + new Date(saved.savedAt).toLocaleString();
     btn.addEventListener('click', function(){
       // This prompt is for one saved snapshot. Never replace a capture already underway
@@ -523,8 +575,11 @@
         if (localStorage.getItem(saved.key) !== saved.raw) return;
         cues = saved.cues;
         saveKey = saved.key;
-        startEpoch = Date.now();
-        lastStopMs = cues[cues.length - 1].endMs;
+        chapters = saved.chapters;
+        lastStopMs = cues.reduce((end, cue) => Math.max(end, cue.endMs), 0);
+        lastStopMs = chapters.reduce((end, chapter) => Math.max(end, chapter.ms), lastStopMs);
+        startEpoch = Date.now() - lastStopMs;
+        renderChapterMarks();
         elFinal.innerHTML = '';
         for (var i=0;i<cues.length;i++) {
           elFinal.innerHTML += (elSpeaker.checked? '&gt;&gt; ' : '') + renderCaptionHtml(cues[i].text, parseInt(elLineLen.value||'42')) + '<br /><br />';
