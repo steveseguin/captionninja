@@ -80,7 +80,7 @@
     <div class="spacer"></div>
     <button id="btnToggle" class="primary">Start</button>
     <label for="exportFormat">Format</label>
-      <select id="exportFormat"><option value="srt">SRT</option><option value="vtt">WebVTT</option></select>
+      <select id="exportFormat"><option value="srt">SRT</option><option value="vtt">WebVTT</option><option value="txt">Plain text</option></select>
       <button id="btnDownload">Download captions</button>
     <button id="btnCopyLink" class="ghost">Copy Overlay Link</button>
     <button id="btnMark" class="ghost">Mark Chapter</button>
@@ -322,7 +322,7 @@
     return out;
   }
   function buildTxt() {
-    var out=''; for (var i=0;i<cues.length;i++){ out += wrapLines(cues[i].text, 80)+'\n'; } return out;
+    var out=''; for (var i=0;i<cues.length;i++){ out += wrapLines(cues[i].text, 80).trim()+'\n'; } return out;
   }
   function download(name, text, mime = 'text/plain') {
     var a = document.createElement('a'); a.href = 'data:'+mime+';charset=utf-8,'+encodeURIComponent(text); a.download = name; a.style.display='none'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
@@ -468,8 +468,9 @@
   document.getElementById('btnDownload').addEventListener('click', function(){
     flushSegment();
     var name = 'transcription_'+roomID+'_'+(startEpoch||Date.now());
-    var vtt = document.getElementById('exportFormat').value === 'vtt';
-    if (vtt) download(name+'.vtt', buildVtt(), 'text/vtt');
+    var format = document.getElementById('exportFormat').value;
+    if (format === 'vtt') download(name+'.vtt', buildVtt(), 'text/vtt');
+    else if (format === 'txt') download(name+'.txt', buildTxt());
     else download(name+'.srt', buildSrt());
   });
   document.getElementById('btnMark').addEventListener('click', function(){ var now = Date.now(); if (!startEpoch) return; var rel = now - startEpoch; chapters.push({ ms: rel, label: 'Chapter '+(chapters.length+1) }); });
