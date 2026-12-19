@@ -27,7 +27,7 @@ jobs:
           ffmpeg -hide_banner -loglevel error -y \
             -f lavfi -i "flite=text='The blue lantern is on the table.':voice=slt" \
             -f lavfi -i "flite=text='The purple bicycle is near the gate.':voice=slt" \
-            -filter_complex "[0:a]adelay=300,apad=pad_dur=1[a];[1:a]apad=pad_dur=0.35[b];[a][b]concat=n=2:v=0:a=1,pan=stereo|c0=0*c0|c1=c0[out]" \
+            -filter_complex "[0:a]adelay=1200,apad=pad_dur=1[a];[1:a]apad=pad_dur=1.25[b];[a][b]concat=n=2:v=0:a=1,pan=stereo|c0=0*c0|c1=c0[out]" \
             -map '[out]' -ar 16000 "$RUNNER_TEMP/right-only.wav"
           PLAYWRIGHT_DIR="$RUNNER_TEMP/speech-proof/node_modules/playwright" PROFILE="$RUNNER_TEMP/isolated-chrome" \
             xvfb-run -a node review-evidence/offline-file-speech/chrome-native.cjs setup
