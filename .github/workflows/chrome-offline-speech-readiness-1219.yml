@@ -1,4 +1,4 @@
-name: Native Chrome offline file speech
+name: Native Chrome upstream audio-track control
 on:
   push:
     branches: [dot/proof-chrome-offline-speech-1219]
@@ -20,39 +20,28 @@ jobs:
           google-chrome --version
           command -v xvfb-run
           npm install --prefix "$RUNNER_TEMP/speech-proof" playwright@1.56.1
-      - name: Make a synthetic right-channel file and set up Chrome on loopback
+      - name: Prepare official audio fixture and warm the speech pack
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends ffmpeg
-          ffmpeg -hide_banner -loglevel error -y \
-            -f lavfi -i "flite=text='The blue lantern is on the table.':voice=slt" \
-            -f lavfi -i "flite=text='The purple bicycle is near the gate.':voice=slt" \
-            -filter_complex "[0:a]adelay=1200,apad=pad_dur=1[a];[1:a]apad=pad_dur=1.25[b];[a][b]concat=n=2:v=0:a=1,pan=stereo|c0=0*c0|c1=c0[out]" \
-            -map '[out]' -ar 16000 "$RUNNER_TEMP/right-only.wav"
+          curl --fail --silent --show-error --max-time 20 \
+            'https://raw.githubusercontent.com/web-platform-tests/wpt/4c7359f3e1a0083a3a1ec1185e53db9e31f2054c/media/recognition_context.mp3' \
+            -o "$RUNNER_TEMP/wpt-recognition.mp3"
+          test "$(git hash-object "$RUNNER_TEMP/wpt-recognition.mp3")" = 61a281b821e602ad4ebbe181f87b22ebc96ab342
           PLAYWRIGHT_DIR="$RUNNER_TEMP/speech-proof/node_modules/playwright" PROFILE="$RUNNER_TEMP/isolated-chrome" \
             xvfb-run -a node review-evidence/offline-file-speech/chrome-native.cjs setup
-      - name: Check whether the wired file works with networking available
+      - name: Run the official audio fixture with networking available
         continue-on-error: true
         run: |
           PLAYWRIGHT_DIR="$RUNNER_TEMP/speech-proof/node_modules/playwright" PROFILE="$RUNNER_TEMP/isolated-chrome" \
-            CLIP="$RUNNER_TEMP/right-only.wav" SINGLE=1 \
-            xvfb-run -a node review-evidence/offline-file-speech/chrome-native.cjs online-file
-      - name: Run the same profile on loopback with no internet route
+            WPT_CLIP="$RUNNER_TEMP/wpt-recognition.mp3" \
+            xvfb-run -a node review-evidence/offline-file-speech/chrome-wpt-control.cjs online
+      - name: Run the official audio fixture on a loopback-only network
         run: |
           NS="cap-proof-${GITHUB_RUN_ID}"
           sudo ip netns add "$NS"
           trap 'sudo ip netns delete "$NS"' EXIT
           sudo ip -n "$NS" link set lo up
           test -z "$(sudo ip -n "$NS" route show default)"
-          for single in 1 0; do
-            if sudo ip netns exec "$NS" runuser -u "$(id -un)" -- env \
-              HOME="$HOME" PATH="$PATH" PLAYWRIGHT_DIR="$RUNNER_TEMP/speech-proof/node_modules/playwright" \
-              SINGLE="$single" CLIP="$RUNNER_TEMP/right-only.wav" PROFILE="$RUNNER_TEMP/isolated-chrome" \
-              xvfb-run -a node review-evidence/offline-file-speech/chrome-native.cjs offline; then
-              echo "OFFLINE_LANE $single pass"
-            else
-              echo "OFFLINE_LANE $single fail"
-              failed=1
-            fi
-          done
-          test "${failed:-0}" = 0
+          sudo ip netns exec "$NS" runuser -u "$(id -un)" -- env \
+            HOME="$HOME" PATH="$PATH" PLAYWRIGHT_DIR="$RUNNER_TEMP/speech-proof/node_modules/playwright" \
+            WPT_CLIP="$RUNNER_TEMP/wpt-recognition.mp3" PROFILE="$RUNNER_TEMP/isolated-chrome" \
+            xvfb-run -a node review-evidence/offline-file-speech/chrome-wpt-control.cjs offline
