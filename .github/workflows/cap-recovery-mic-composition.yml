@@ -53,7 +53,7 @@ jobs:
             replaceOne(micBody,clock,clock+'\n        dismissCaptureRecovery();')),earliest,micClick);
           const room='proof-room';
           const key='transcription_'+room+'_1600000000000';
-          const fixture={ts:1600000004000,cues:[{startMs:1000,endMs:12000,text:'Earlier captions'}],chapters:[{ms:16000,text:'Chapter 1'}]};
+          const fixture={ts:1600000004000,cues:[{startMs:1000,endMs:12000,text:'Earlier captions'}],chapters:[{ms:16000,label:'Chapter 1'}]};
           async function open(browser,html) {
             const page=await browser.newPage();
             await page.addInitScript(({key,fixture})=>{
