@@ -52,7 +52,7 @@ const server = http.createServer((req, res) => {
     await assert.rejects(probe.goto('https://example.com/', { timeout: 4000 }), /ERR_|Timeout/);
     await probe.close();
     await page.locator('#audio').setInputFiles(process.env.CLIP);
-    await page.evaluate(() => {
+    await page.evaluate((single) => {
       document.querySelector('#run').onclick = () => {
         window.transcription = (async () => {
           const audio = new AudioContext({ sampleRate: 16000 });
@@ -81,7 +81,8 @@ const server = http.createServer((req, res) => {
             const recognition = new S();
             recognition.lang = 'en-US';
             recognition.processLocally = true;
-            recognition.continuous = true;
+            recognition.continuous = !single;
+            recognition.interimResults = true;
             const trace = [];
             const finals = new Map();
             await new Promise((done, fail) => {
@@ -99,9 +100,12 @@ const server = http.createServer((req, res) => {
                 for (let i = e.resultIndex; i < e.results.length; i++) {
                   if (e.results[i].isFinal) finals.set(i, e.results[i][0].transcript.trim());
                 }
-                trace.push('result');
+                trace.push([...e.results].some(r=>r.isFinal) ? 'final' : 'interim');
               };
-              source.onended = () => { trace.push('eof'); recognition.stop(); };
+              source.onended = () => {
+                trace.push('eof');
+                setTimeout(() => recognition.stop(), 1500);
+              };
               recognition.onend = () => { trace.push('end'); complete(); };
               recognition.start(track);
             });
@@ -112,12 +116,17 @@ const server = http.createServer((req, res) => {
           }
         })();
       };
-    });
+    }, process.env.SINGLE === '1');
     await page.locator('#run').click();
     const r = await page.evaluate(() => window.transcription);
     console.log('OFFLINE_RESULT', JSON.stringify(r));
     assert.ok(r.trace.includes('start'));
     assert.equal(r.trace.at(-1), 'end');
+    if (process.env.SINGLE === '1') {
+      assert.match(r.text.toLowerCase(), /blue lantern/);
+      console.log('SINGLE_PHRASE_POSITIVE_CONTROL_PASS');
+      return;
+    }
     assert.ok(r.trace.indexOf('eof') < r.trace.indexOf('end') && r.trace.includes('eof'));
     const words = r.text.toLowerCase().replace(/[^a-z ]+/g, '').replace(/ +/g, ' ').trim();
     assert.equal((words.match(/blue lantern/g) || []).length, 1);
