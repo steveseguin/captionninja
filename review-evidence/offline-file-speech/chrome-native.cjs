@@ -55,7 +55,7 @@ const server = http.createServer((req, res) => {
     await page.evaluate(() => {
       document.querySelector('#run').onclick = () => {
         window.transcription = (async () => {
-          const audio = new AudioContext();
+          const audio = new AudioContext({ sampleRate: 16000 });
           let dest, stopTracks;
           try {
             await audio.resume();
@@ -73,7 +73,7 @@ const server = http.createServer((req, res) => {
             if (peakLeft !== 0 || peakRight < 0.05) throw Error('Fixture is not right-only speech');
             const source = audio.createBufferSource();
             source.buffer = mono;
-            dest = audio.createMediaStreamDestination({ channelCount: 1 });
+            dest = new MediaStreamAudioDestinationNode(audio, { channelCount: 1 });
             source.connect(dest);
             stopTracks = () => dest.stream.getTracks().forEach(t => t.stop());
             const [track] = dest.stream.getAudioTracks();
@@ -91,6 +91,9 @@ const server = http.createServer((req, res) => {
               }, 25000);
               const complete = () => { clearTimeout(timeout); done(); };
               recognition.onstart = () => { trace.push('start'); source.start(); };
+              for (const eventName of ['audiostart', 'soundstart', 'speechstart', 'speechend', 'soundend', 'audioend', 'nomatch']) {
+                recognition.addEventListener(eventName, () => trace.push(eventName));
+              }
               recognition.onerror = (e) => { clearTimeout(timeout); fail(Error('recognition: ' + e.error)); };
               recognition.onresult = (e) => {
                 for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -113,7 +116,7 @@ const server = http.createServer((req, res) => {
     await page.locator('#run').click();
     const r = await page.evaluate(() => window.transcription);
     console.log('OFFLINE_RESULT', JSON.stringify(r));
-    assert.equal(r.trace[0], 'start');
+    assert.ok(r.trace.includes('start'));
     assert.equal(r.trace.at(-1), 'end');
     assert.ok(r.trace.indexOf('eof') < r.trace.indexOf('end') && r.trace.includes('eof'));
     const words = r.text.toLowerCase().replace(/[^a-z ]+/g, '').replace(/ +/g, ' ').trim();
