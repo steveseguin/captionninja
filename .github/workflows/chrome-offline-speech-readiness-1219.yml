@@ -38,7 +38,15 @@ jobs:
           trap 'sudo ip netns delete "$NS"' EXIT
           sudo ip -n "$NS" link set lo up
           test -z "$(sudo ip -n "$NS" route show default)"
-          sudo ip netns exec "$NS" runuser -u "$(id -un)" -- env \
-            HOME="$HOME" PATH="$PATH" PLAYWRIGHT_DIR="$RUNNER_TEMP/speech-proof/node_modules/playwright" \
-            CLIP="$RUNNER_TEMP/right-only.wav" PROFILE="$RUNNER_TEMP/isolated-chrome" \
-            xvfb-run -a node review-evidence/offline-file-speech/chrome-native.cjs offline
+          for single in 1 0; do
+            if sudo ip netns exec "$NS" runuser -u "$(id -un)" -- env \
+              HOME="$HOME" PATH="$PATH" PLAYWRIGHT_DIR="$RUNNER_TEMP/speech-proof/node_modules/playwright" \
+              SINGLE="$single" CLIP="$RUNNER_TEMP/right-only.wav" PROFILE="$RUNNER_TEMP/isolated-chrome" \
+              xvfb-run -a node review-evidence/offline-file-speech/chrome-native.cjs offline; then
+              echo "OFFLINE_LANE $single pass"
+            else
+              echo "OFFLINE_LANE $single fail"
+              failed=1
+            fi
+          done
+          test "${failed:-0}" = 0
