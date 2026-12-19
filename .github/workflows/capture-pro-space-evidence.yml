@@ -1,0 +1,16 @@
+name: Capture Pro Space evidence tree
+on:
+  push:
+    branches: [dot/capture-pro-space-key-proof]
+    paths: [.github/workflows/capture-pro-space-evidence.yml]
+permissions:
+  contents: read
+jobs:
+  tree:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: printf 'CAP_SPACE_TREE %s\n' "$(git rev-parse 'HEAD^{tree}')"
