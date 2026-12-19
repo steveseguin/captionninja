@@ -43,7 +43,13 @@ jobs:
              const reset=await p.evaluate(()=>({scale:visualViewport.scale,width:innerWidth,full:document.documentElement.scrollWidth}));
              assert.ok(Math.abs(reset.scale-1)<0.03,JSON.stringify(reset));
              const cdp=await c.newCDPSession(p);
-             await cdp.send('Input.synthesizePinchGesture',{x:160,y:282,scaleFactor:2.15,relativeSpeed:650,gestureSourceType:'touch'});
+             const points = d => [{x:160-d,y:300,id:1},{x:160+d,y:300,id:2}];
+             await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:points(18)});
+             for(let d=22;d<=100;d+=3){
+               await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:points(d)});
+               await p.waitForTimeout(16);
+             }
+             await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
              await p.waitForTimeout(550);
              const scale=await p.evaluate(()=>visualViewport.scale);
              if(i===0) assert.ok(scale<=1.02,'stock scale '+scale);
