@@ -1,0 +1,72 @@
+name: Hosted Chrome on-device speech readiness
+on:
+  push:
+    branches: [dot/proof-chrome-offline-speech-1219]
+    paths: [.github/workflows/chrome-offline-speech-readiness-1219.yml]
+permissions:
+  contents: read
+jobs:
+  readiness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22'
+      - run: |
+          google-chrome --version
+          command -v xvfb-run
+          npm install --prefix "$RUNNER_TEMP/speech-proof" playwright@1.56.1
+      - run: |
+          PLAYWRIGHT_DIR="$RUNNER_TEMP/speech-proof/node_modules/playwright" PROFILE="$RUNNER_TEMP/isolated-chrome" xvfb-run -a node <<'SPEECH_JS'
+          const { chromium }=require(process.env.PLAYWRIGHT_DIR);
+          const http=require('node:http');
+          const server=http.createServer((req,res)=>{
+            res.writeHead(200,{'Content-Type':'text/html','Permissions-Policy':'microphone=()'});
+            res.end('<!doctype html><title>Local speech readiness</title><button id="setup">Set up English</button>');
+          });
+          (async()=>{
+            let ctx;
+            try {
+              await new Promise((ok, fail)=>server.listen(43801,'127.0.0.1',ok).once('error',fail));
+              ctx=await chromium.launchPersistentContext(process.env.PROFILE,{
+                channel:'chrome',headless:false,ignoreDefaultArgs:['--disable-component-update']
+              });
+              const page=ctx.pages()[0];
+              await page.goto('http://127.0.0.1:43801');
+              const initial=await page.evaluate(async()=>{
+                const S=window.SpeechRecognition||window.webkitSpeechRecognition;
+                const mic=(await navigator.permissions.query({name:'microphone'})).state;
+                if(!S || typeof S.available!=='function'||typeof S.install!=='function'||
+                   !('processLocally' in S.prototype))return {mic,state:'unsupported'};
+                const options={langs:['en-US'],processLocally:true};
+                document.querySelector('#setup').onclick=()=>{
+                  window.setupPromise=S.install(options).then(result=>({result}),error=>({error:error.name}));
+                };
+                return {mic,state:await S.available(options)};
+              });
+              console.log('READINESS_INITIAL '+JSON.stringify(initial));
+              if(initial.mic!=='denied')throw Error('Synthetic microphone policy was not enforced');
+              if(['unsupported','unavailable','available'].includes(initial.state))return;
+              await page.locator('#setup').click();
+              const install=await page.evaluate(()=>Promise.race([
+                window.setupPromise,new Promise(ok=>setTimeout(()=>ok({timedOut:true}),75000))
+              ]));
+              const after=await page.evaluate(()=> (window.SpeechRecognition||window.webkitSpeechRecognition)
+                .available({langs:['en-US'],processLocally:true}));
+              console.log('READINESS_INSTALL '+JSON.stringify({install,after}));
+              if(after==='available'){
+                await page.reload();
+                const state=await page.evaluate(()=> (window.SpeechRecognition||window.webkitSpeechRecognition)
+                  .available({langs:['en-US'],processLocally:true}));
+                console.log('READINESS_RELOAD '+JSON.stringify({state}));
+              }
+            } finally {
+              if(ctx)await ctx.close();
+              server.close();
+            }
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          SPEECH_JS
