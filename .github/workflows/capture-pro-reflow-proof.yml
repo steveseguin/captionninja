@@ -29,8 +29,12 @@ jobs:
            const source=fs.readFileSync('capture-pro.html','utf8');
            const proposed=source.replace(', maximum-scale=1, user-scalable=no','');
            assert.notEqual(source,proposed);
-           const layout=proposed.replace('.controls, .viewer { overflow-wrap: anywhere; }','.controls, .viewer { overflow-wrap: anywhere; min-width: 0; }\n      .controls > div, .controls > div > div { min-width: 0; max-width: 100%; }');
-           assert.notEqual(proposed,layout);
+           const edits=[["grid-template-rows: auto 1fr auto; gap: 10px;","grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; gap: 10px;"],["display: flex; gap: 8px; align-items: center; padding: 10px; background: var(--panel);","display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px; background: var(--panel);"],["grid-template-columns: 1fr; gap: 10px; }","grid-template-columns: minmax(0, 1fr); gap: 10px; }"],["grid-template-columns: 1fr 1fr; gap: 10px;","grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;"],["      .toolbar { flex-wrap: wrap; }\r\n      .output-wrap { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }\r\n      .controls, .viewer { overflow-wrap: anywhere; }","      .output-wrap { grid-template-rows: auto 1fr; }"],["    .footer { padding: 10px; color: var(--muted); display: flex; gap: 8px; align-items: center; }","    .footer { padding: 10px; color: var(--muted); display: flex; gap: 8px; align-items: center; }\r\n    .controls, .viewer, .settings, .footer { overflow-wrap: anywhere; }\r\n    .controls > div, .controls > div > div, label.row input { min-width: 0; max-width: 100%; }"],["      .grid-2 { grid-template-columns: 1fr; }\r\n      label.row input[type=\"number\"] { width: 6em; }","      .grid-2 { grid-template-columns: minmax(0, 1fr); }\r\n      label.row { flex-wrap: wrap; }\r\n      label.row input[type=\"number\"] { width: 6em; }"]];
+           const fix=s=>edits.reduce((src,[before,after])=>{assert.equal(src.split(before).length,2);return src.replace(before,after)},s);
+           const layout=fix(source), combo=fix(proposed);
+           const gitHash=s=>require('node:crypto').createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex');
+           assert.equal(gitHash(layout),'8ad67565c5687cd105c0abf651b6083f2333388f');
+           assert.equal(gitHash(proposed),'5c6b603f74b3540e8bb8a4a3b509f39ec96523a7');
            const browser=await chromium.launch();
            let fails=0;
            try {
