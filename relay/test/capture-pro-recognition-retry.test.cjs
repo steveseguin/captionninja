@@ -77,6 +77,7 @@ test('Capture Pro still restarts ordinary unexpected ends and preserves a Pause 
   const f = setup('ok');
   f.button.action();
   const current = f.instances[0];
+  current.onstart();
   current.onend();
   assert.equal(f.timers.size, 1);
   const [id, callback] = f.timers.entries().next().value;
@@ -93,4 +94,55 @@ test('Capture Pro still restarts ordinary unexpected ends and preserves a Pause 
   assert.equal(f.box.agg.text, 'last words');
   current.onend();
   assert.equal(f.statuses.at(-1), 'paused');
+});
+
+test('Capture Pro starts its save clock only when the microphone actually starts', () => {
+  const f = setup('ok');
+  f.button.action();
+  const denied = f.instances[0];
+  assert.equal(f.box.saveKey, null);
+  assert.equal(f.box.startEpoch, null);
+  denied.onerror({ error: 'not-allowed' });
+  denied.onend();
+  denied.onstart();
+  assert.equal(f.box.saveKey, null);
+  assert.equal(f.box.startEpoch, null);
+
+  f.box.clock = 4000;
+  f.button.action();
+  const granted = f.instances[1];
+  assert.equal(f.box.saveKey, null);
+  f.box.clock = 4500;
+  granted.onstart();
+  assert.equal(f.box.startEpoch, 4500);
+  assert.equal(f.box.saveKey, 'transcription_room_4500');
+  f.box.clock = 6000;
+  granted.onstart();
+  assert.equal(f.box.startEpoch, 4500);
+  assert.equal(f.box.saveKey, 'transcription_room_4500');
+});
+
+test('Capture Pro ignores a late microphone start and final after cancelling first start', () => {
+  const f = setup('ok');
+  f.button.action();
+  const cancelled = f.instances[0];
+  f.button.action();
+  const words = [{ transcript: 'stale words' }];
+  words.isFinal = true;
+  cancelled.onstart();
+  cancelled.onresult({ resultIndex: 0, results: [words] });
+  assert.equal(f.box.startEpoch, null);
+  assert.equal(f.box.saveKey, null);
+  assert.equal(f.box.agg.text, '');
+  assert.equal(f.button.textContent, 'Resume');
+});
+
+test('Capture Pro keeps an existing transcript clock on a resumed microphone', () => {
+  const f = setup('ok');
+  f.box.startEpoch = 500;
+  f.box.saveKey = 'transcription_room_existing';
+  f.button.action();
+  f.instances[0].onstart();
+  assert.equal(f.box.startEpoch, 500);
+  assert.equal(f.box.saveKey, 'transcription_room_existing');
 });

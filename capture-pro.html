@@ -347,6 +347,11 @@
     var currentRecognition = recognition;
     recognition.onstart = function(){
       if (recognition !== currentRecognition || !isRunning || isPaused) return;
+      // start() can return while the browser is still waiting for permission.
+      if (!startEpoch) {
+        startEpoch = Date.now();
+        saveKey = 'transcription_' + roomID + '_' + startEpoch;
+      }
       setRecStatus('ok','listening');
     };
     recognition.onerror = function(e){
@@ -371,9 +376,9 @@
       recRestartTimer = restartTimer;
     };
     recognition.onresult = function(event){
-      if (recognition !== currentRecognition) return;
+      if (recognition !== currentRecognition || !startEpoch) return;
       // Preserve final results from stop(), but ignore paused interim results below.
-      var now = Date.now(); if (!startEpoch) startEpoch = now; var rel = now - startEpoch;
+      var rel = Date.now() - startEpoch;
       var interim = '';
       for (var i = event.resultIndex; i < event.results.length; ++i) {
         var t = sanitize(event.results[i][0].transcript);
@@ -405,10 +410,6 @@
       return;
     }
     if (recognition !== currentRecognition || !isRunning) return;
-    if (!startEpoch) {
-      startEpoch = Date.now();
-      saveKey = 'transcription_' + roomID + '_' + startEpoch;
-    }
     var button = document.getElementById('btnToggle');
     button.textContent = 'Pause';
     button.classList.remove('primary');
