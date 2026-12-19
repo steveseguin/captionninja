@@ -477,9 +477,14 @@
 
   // Keyboard shortcuts
   document.addEventListener('keydown', function(e){
-    var tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase(); if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    var active = document.activeElement;
+    var tag = (active && active.tagName || '').toLowerCase();
+    var downloadShortcut = e.ctrlKey && (e.key === 's' || e.key === 'S');
+    // Save the chosen export even while its selector still has focus.
+    if (tag === 'input' || tag === 'textarea' || (tag === 'select' && active.id !== 'exportFormat')) return;
+    if (downloadShortcut) { e.preventDefault(); document.getElementById('btnDownload').click(); return; }
+    if (tag === 'select') return;
     if (e.code === 'Space' && tag !== 'button') { e.preventDefault(); document.getElementById('btnToggle').click(); }
-    if (e.ctrlKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); document.getElementById('btnDownload').click(); }
     if (e.ctrlKey && (e.key === 'l' || e.key === 'L')) { e.preventDefault(); navigator.clipboard.writeText(overlayUrl); }
     if (e.key === 'm' || e.key === 'M') { e.preventDefault(); document.getElementById('btnMark').click(); }
   });
