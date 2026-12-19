@@ -1,0 +1,136 @@
+name: Capture Pro recovery during microphone permission
+on:
+  push:
+    branches: [dot/proof-capture-pro-recovery-retry-1219]
+    paths: [.github/workflows/cap-recovery-mic-composition.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: e745f8489b1c2d0495137bd9bd0e6f0d1950be26
+          path: mic
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22'
+      - run: |
+          test "$(git hash-object capture-pro.html)" = 2e2f86a97e0ea77fdab7a0e2b6e85321df013ae7
+          test "$(git hash-object mic/capture-pro.html)" = 262ffa483118830c783bfd4183c4cf65da0a21ba
+          npm install --prefix "$RUNNER_TEMP/cap-proof" playwright@1.56.1
+          "$RUNNER_TEMP/cap-proof/node_modules/.bin/playwright" install --with-deps chromium
+      - run: |
+          PLAYWRIGHT_DIR="$RUNNER_TEMP/cap-proof/node_modules/playwright" node <<'CAP_JS'
+          const assert = require('node:assert/strict');
+          const fs = require('node:fs');
+          const { chromium } = require(process.env.PLAYWRIGHT_DIR);
+          const recovery = fs.readFileSync('capture-pro.html','utf8').replace(/\r\n/g,'\n');
+          const mic = fs.readFileSync('mic/capture-pro.html','utf8').replace(/\r\n/g,'\n');
+          function section(s, a, b) {
+            const i=s.indexOf(a), j=s.indexOf(b,i+1);
+            assert.ok(i>=0 && j>i && s.indexOf(a,i+1)<0);
+            return s.slice(i,j);
+          }
+          function replaceOne(s,a,b){assert.equal(s.split(a).length,2);return s.replace(a,()=>b);}
+          const micBody = section(mic,'  function failRecognition(', '  function flushSegment(');
+          const recoveryBody = section(recovery,'  function startRecognition(', '  function flushSegment(');
+          const clock = "        saveKey = 'transcription_' + roomID + '_' + startEpoch;";
+          const start = "    if (!isRunning || isPaused) {\n";
+          const earliest = section(recovery,
+            "  document.getElementById('btnToggle').addEventListener", '    } else {\n      isPaused');
+          const micClick = section(mic,
+            "  document.getElementById('btnToggle').addEventListener", '    } else {\n      isPaused');
+          assert.ok(earliest.includes('dismissCaptureRecovery') && micClick.includes('startRecognition()')
+            && micClick.includes(start) && !micClick.includes('dismissCaptureRecovery'));
+          const composed = replaceOne(replaceOne(recovery,recoveryBody,
+            replaceOne(micBody,clock,clock+'\n        dismissCaptureRecovery();')),earliest,micClick);
+          const room='proof-room';
+          const key='transcription_'+room+'_1600000000000';
+          const fixture={ts:1600000004000,cues:[{startMs:1000,endMs:12000,text:'Earlier captions'}],chapters:[{ms:16000,text:'Chapter 1'}]};
+          async function open(browser,html) {
+            const page=await browser.newPage();
+            await page.addInitScript(({key,fixture})=>{
+              localStorage.setItem(key,JSON.stringify(fixture));
+              window.attempts=[];
+              window.webkitSpeechRecognition=class {
+                constructor(){window.attempts.push(this);}
+                start(){} stop(){}
+              };
+            },{key,fixture});
+            await page.route('**/*',route=>{
+              const u=new URL(route.request().url());
+              if (u.pathname==='/capture-pro.html') return route.fulfill({body:html,contentType:'text/html'});
+              if (u.pathname==='/ws-publisher.js') return route.fulfill({body:'function createWSPublisher(){return {connect(){}, publish(){}};}',contentType:'application/javascript'});
+              if (u.pathname==='/text-rules.js') return route.fulfill({body:'',contentType:'application/javascript'});
+              return route.abort();
+            });
+            await page.goto('https://proof.invalid/capture-pro.html?room='+room);
+            await page.locator('#btnRecoverCapture').waitFor({state:'visible'});
+            return page;
+          }
+          const offer = p=>p.locator('#btnRecoverCapture');
+          const toggle = p=>p.locator('#btnToggle').click();
+          const status = p=>p.locator('#recStatus').textContent();
+          const state = p=>p.evaluate(()=>({key:saveKey,epoch:startEpoch,cues:cues.length,chapters:chapters.length,size:localStorage.length}));
+          const evt = (p,i,k,payload)=>p.evaluate(({i,k,payload})=>window.attempts[i][k](payload),{i,k,payload});
+          (async()=>{
+            const browser=await chromium.launch({headless:true});
+            try {
+              const prior=await open(browser,recovery);
+              await toggle(prior);
+              assert.equal(await offer(prior).count(),0);
+              assert.notEqual((await state(prior)).key,null);
+              console.log('BASELINE_REPRO pending microphone erased a recoverable transcript offer');
+              await prior.close();
+
+              const deny=await open(browser,composed);
+              await toggle(deny);
+              await offer(deny).click();
+              assert.deepEqual(await state(deny),{key:null,epoch:null,cues:0,chapters:0,size:1});
+              assert.equal(await offer(deny).count(),1);
+              await evt(deny,0,'onerror',{error:'not-allowed'});
+              await evt(deny,0,'onend');
+              await evt(deny,0,'onstart');
+              assert.match(await status(deny),/permission denied/);
+              await offer(deny).click();
+              const recovered=await state(deny);
+              assert.equal(recovered.key,key);
+              assert.equal(recovered.cues,1);
+              assert.equal(recovered.chapters,1);
+              assert.match(await deny.locator('#final').textContent(),/Earlier captions/);
+              await toggle(deny);
+              await evt(deny,1,'onstart');
+              assert.deepEqual(await state(deny),recovered);
+              console.log('PASS pending click guarded; deny/recover/retry preserves transcript and chapters');
+              await deny.close();
+
+              const grant=await open(browser,composed);
+              await toggle(grant);
+              assert.equal(await offer(grant).count(),1);
+              await evt(grant,0,'onstart');
+              assert.equal(await offer(grant).count(),0);
+              assert.match((await state(grant)).key,/^transcription_proof-room_/);
+              assert.equal((await state(grant)).size,1);
+              assert.equal(await status(grant),'listening');
+              console.log('PASS confirmed new microphone start dismisses offer, preserves older storage');
+              await grant.close();
+
+              const cancel=await open(browser,composed);
+              await toggle(cancel);
+              await toggle(cancel);
+              await evt(cancel,0,'onstart');
+              assert.equal((await state(cancel)).key,null);
+              assert.equal(await offer(cancel).count(),1);
+              await offer(cancel).click();
+              assert.equal((await state(cancel)).key,key);
+              console.log('PASS cancelled start and late event preserve recovery');
+            } finally { await browser.close(); }
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          CAP_JS
