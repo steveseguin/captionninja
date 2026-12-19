@@ -31,6 +31,12 @@ jobs:
             -map '[out]' -ar 16000 "$RUNNER_TEMP/right-only.wav"
           PLAYWRIGHT_DIR="$RUNNER_TEMP/speech-proof/node_modules/playwright" PROFILE="$RUNNER_TEMP/isolated-chrome" \
             xvfb-run -a node review-evidence/offline-file-speech/chrome-native.cjs setup
+      - name: Check whether the wired file works with networking available
+        continue-on-error: true
+        run: |
+          PLAYWRIGHT_DIR="$RUNNER_TEMP/speech-proof/node_modules/playwright" PROFILE="$RUNNER_TEMP/isolated-chrome" \
+            CLIP="$RUNNER_TEMP/right-only.wav" SINGLE=1 \
+            xvfb-run -a node review-evidence/offline-file-speech/chrome-native.cjs online-file
       - name: Run the same profile on loopback with no internet route
         run: |
           NS="cap-proof-${GITHUB_RUN_ID}"
