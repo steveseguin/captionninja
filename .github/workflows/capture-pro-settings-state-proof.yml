@@ -1,0 +1,100 @@
+name: Capture Pro accessible Settings disclosure proof
+on:
+  push:
+    branches: [dot/proof-capture-pro-settings-state-1219]
+    paths: [.github/workflows/capture-pro-settings-state-proof.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          path: standalone
+          ref: d5a9112b378e057e266d12c658388d3b810840d8
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          path: downloads
+          ref: 12b4abadf5b24dd45b9db1719d094a08eebbc1ed
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22'
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/cap-proof" playwright@1.56.1
+          "$RUNNER_TEMP/cap-proof/node_modules/.bin/playwright" install --with-deps chromium
+      - run: |
+          PLAYWRIGHT_DIR="$RUNNER_TEMP/cap-proof/node_modules/playwright" node <<'CAP_SETTINGS_JS'
+          const fs=require('node:fs'),assert=require('node:assert/strict');
+          const {chromium}=require(process.env.PLAYWRIGHT_DIR);
+          const read=(path,sha)=>{
+           const s=fs.readFileSync(path,'utf8');
+           const actual=require('node:crypto').createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex');
+           assert.equal(actual,sha);return s;
+          };
+          const original=read('capture-pro.html','6ec46363d73ae0a2d789c674815b2c5ec1aa28a5');
+          const draft=read('standalone/capture-pro.html','0ba57e5f244516091c8839ea2e7817345ee57339');
+          const webvtt=read('downloads/capture-pro.html','5439eb9d41237b43bcfcebe6be4cd7fc0749ac37');
+          const edits=[["<button id=\"btnSettings\" class=\"ghost\">Settings</button>","<button id=\"btnSettings\" class=\"ghost\" aria-controls=\"settings\" aria-expanded=\"false\">Settings</button>"],["  document.getElementById('btnSettings').addEventListener('click', function(){ document.getElementById('settings').classList.toggle('open'); });","  document.getElementById('btnSettings').addEventListener('click', function(){\r\n    var expanded = document.getElementById('settings').classList.toggle('open');\r\n    this.setAttribute('aria-expanded', String(expanded));\r\n  });"]];
+          
+          const compose=s=>edits.reduce((s,[a,b])=>{assert.equal(s.split(a).length,2);return s.replace(a,b)},s);
+          assert.equal(compose(original),draft);
+          const combined=compose(webvtt);
+          (async()=>{
+           const browser=await chromium.launch();
+           let checks=0;
+           try{
+           for(const [name,html] of Object.entries({original,draft,webvtt,combined})){
+           for(const width of [320,900]){
+            const context=await browser.newContext({viewport:{width,height:800},isMobile:width===320,hasTouch:width===320});
+            const page=await context.newPage();
+            const exceptions=[];
+            page.on('pageerror',e=>exceptions.push(e.message));
+            await page.route('**/*',route=>{
+              const u=new URL(route.request().url());
+              if(u.origin!=='http://capture.test')return route.abort();
+              if(u.pathname==='/capture-pro.html')return route.fulfill({contentType:'text/html',body:html});
+              if(u.pathname==='/ws-publisher.js')return route.fulfill({contentType:'application/javascript',body:'window.createWSPublisher=()=>({connect(){}});'});
+              return route.fulfill({status:404});
+            });
+            await page.goto('http://capture.test/capture-pro.html?room=SettingsProof');
+            const button=page.getByRole('button',{name:'Settings',exact:true}),panel=page.locator('#settings');
+            const fixed=name==='draft'||name==='combined';
+            assert.equal(await button.getAttribute('aria-controls'),fixed?'settings':null);
+            const snapshot=async(expanded)=>{
+             assert.equal(await panel.isVisible(),expanded);
+             assert.equal(await page.getByRole('button',{name:'Settings',expanded,exact:true}).count(),fixed?1:0);
+             assert.equal(await button.getAttribute('aria-expanded'),fixed?String(expanded):null);
+             assert.equal(await page.getByRole('spinbutton',{name:'Pause threshold (ms)'}).count(),expanded?1:0);
+             checks++;
+             return (await button.ariaSnapshot()).trim();
+            };
+            const initial=await snapshot(false);
+            await button.focus();
+            await page.keyboard.press('Enter');
+            const open=await snapshot(true);
+            assert.equal(await page.evaluate(()=>document.activeElement.id),'btnSettings');
+            await page.keyboard.press('Enter');
+            const close=await snapshot(false);
+            await button.click();await snapshot(true);
+            await button.click();await snapshot(false);
+            if(name==='webvtt'||name==='combined'){
+             await button.focus();await page.keyboard.press('Space');await snapshot(true);
+             await page.keyboard.press('Space');await snapshot(false);
+            }
+            assert.equal(await page.locator('#recStatus').textContent(),'idle');
+            assert.deepEqual(exceptions,[]);
+            console.log('SETTINGS_AX '+JSON.stringify({name,width,initial,open,close}));
+            await context.close();
+           }
+           }
+           console.log('SETTINGS_CHECKS '+checks);
+           }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          CAP_SETTINGS_JS
