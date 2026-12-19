@@ -1,0 +1,16 @@
+name: Capture Pro review evidence tree
+on:
+  push:
+    branches: [dot/capture-pro-language-label-proof]
+    paths: [.github/workflows/capture-pro-language-evidence.yml]
+permissions:
+  contents: read
+jobs:
+  tree:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: printf 'LANG_TREE %s\n' "$(git rev-parse 'HEAD^{tree}')"
