@@ -1,0 +1,86 @@
+name: Capture Pro settings reflow proof
+on:
+  push:
+    branches: [dot/proof-capture-pro-reflow-1219]
+    paths: [.github/workflows/capture-pro-reflow-proof.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22'
+      - run: |
+          test "$(git hash-object capture-pro.html)" = 6ec46363d73ae0a2d789c674815b2c5ec1aa28a5
+          echo "CAP_TREE $(git rev-parse 'HEAD^{tree}')"
+          npm install --prefix "$RUNNER_TEMP/cap-proof" playwright@1.56.1
+          "$RUNNER_TEMP/cap-proof/node_modules/.bin/playwright" install --with-deps chromium
+      - run: |
+          PLAYWRIGHT_DIR="$RUNNER_TEMP/cap-proof/node_modules/playwright" node <<'CAP_LAYOUT_JS'
+          const fs=require('node:fs'), assert=require('node:assert/strict');
+          const {chromium}=require(process.env.PLAYWRIGHT_DIR);
+          (async()=>{
+           const source=fs.readFileSync('capture-pro.html','utf8');
+           const proposed=source.replace(', maximum-scale=1, user-scalable=no','');
+           assert.notEqual(source,proposed);
+           const layout=proposed.replace('.controls, .viewer { overflow-wrap: anywhere; }','.controls, .viewer { overflow-wrap: anywhere; min-width: 0; }\n      .controls > div, .controls > div > div { min-width: 0; max-width: 100%; }');
+           assert.notEqual(proposed,layout);
+           const browser=await chromium.launch();
+           let fails=0;
+           try {
+           for(const [label,html] of Object.entries({stock:source,zoom:proposed,wrap:layout})){
+           for(const width of [320,390,1024]){
+           for(const textScale of [1,2]){
+           for(const room of ['abc123xy','annual-event-session-morning-track-french-translation-channel-2026']){
+           const context=await browser.newContext({viewport:{width,height:800},isMobile:width<500,hasTouch:width<500,deviceScaleFactor:1});
+           const page=await context.newPage();
+           const errors=[];
+           page.on('pageerror',e=>errors.push(e.message));
+           await page.route('**/*', route=>{
+             const u=new URL(route.request().url());
+             if(u.origin!=='http://capture.test')return route.abort();
+             if(u.pathname==='/capture-pro.html')return route.fulfill({contentType:'text/html',body:html});
+             if(u.pathname==='/ws-publisher.js')return route.fulfill({contentType:'application/javascript',body:'window.createWSPublisher=()=>({connect(){},publish(){}});'});
+             return route.fulfill({status:404});
+           });
+           await page.goto('http://capture.test/capture-pro.html?room='+room);
+           await page.locator('#final').evaluate(node=>{node.textContent='The captions have a long line of ordinary text followed by '+ 'a'.repeat(70) +'.';});
+           await page.locator('#btnSettings').click();
+           assert.equal(await page.locator('#settings').isVisible(),true);
+           if(textScale===2)await page.evaluate(()=>{
+             const nodes=[...document.querySelectorAll('button, select, label, input, h3, p, .footer span, .final, .interm, .pill, .controls > div > div')];
+             const sizes=nodes.map(n=>parseFloat(getComputedStyle(n).fontSize));
+             nodes.forEach((n,i)=>n.style.fontSize=2*sizes[i]+'px');
+           });
+           await page.locator('#lang').selectOption('fr-FR');
+           assert.equal(await page.locator('#lang').inputValue(),'fr-FR');
+           assert.deepEqual(errors,[]);
+           const rects=await page.evaluate(()=>{
+             const selectors=['.toolbar','.controls','#overlayUrlWrap','#lang','.viewer','#settings','#pauseMs','#lineLen','#speakerTag','#profanity','.footer'];
+             const data=Object.fromEntries(selectors.map(sel=>{const n=document.querySelector(sel),r=n.getBoundingClientRect();return [sel,[Math.round(r.right),n.scrollWidth,n.clientWidth]]}));
+             return {inner:innerWidth,doc:document.documentElement.scrollWidth,data};
+           });
+           const clipped=Object.entries(rects.data).filter(([name,[right,scroll,client]])=>right>rects.inner+1||((name.startsWith('.')||name==='#settings'||name==='#overlayUrlWrap')&&scroll>client+1));
+           if(clipped.length||rects.doc>rects.inner+1)fails++;
+           console.log('CAP_LAYOUT '+JSON.stringify({label,width,textScale,room:room.length,inner:rects.inner,doc:rects.doc,clipped}));
+           if(width===320&&textScale===2&&room.length>10&&label!=='stock'){
+             const png=await page.screenshot({fullPage:true});
+             console.log('CAP_PNG_'+label+'_BEGIN');
+             for(const chunk of png.toString('base64').match(/.{1,120}/g))console.log(chunk);
+             console.log('CAP_PNG_'+label+'_END');
+           }
+           await context.close();
+           }
+           }
+           }
+           }
+           console.log('CAP_TOTAL 36 layouts; '+fails+' overflow cases');
+           } finally {await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          CAP_LAYOUT_JS
