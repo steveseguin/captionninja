@@ -34,7 +34,7 @@ jobs:
            const browser=await chromium.launch();
            let fails=0;
            try {
-           for(const [label,html] of Object.entries({stock:source,zoom:proposed,wrap:layout})){
+           for(const [label,html] of Object.entries({stock:source,zoom:proposed,wrap:layout,combo})){
            for(const width of [320,390,1024]){
            for(const textScale of [1,2]){
            for(const room of ['abc123xy','annual-event-session-morning-track-french-translation-channel-2026']){
@@ -66,10 +66,10 @@ jobs:
              const data=Object.fromEntries(selectors.map(sel=>{const n=document.querySelector(sel),r=n.getBoundingClientRect();return [sel,[Math.round(r.right),n.scrollWidth,n.clientWidth]]}));
              return {inner:innerWidth,doc:document.documentElement.scrollWidth,data};
            });
-           const clipped=Object.entries(rects.data).filter(([name,[right,scroll,client]])=>right>rects.inner+1||((name.startsWith('.')||name==='#settings'||name==='#overlayUrlWrap')&&scroll>client+1));
-           if(clipped.length||rects.doc>rects.inner+1)fails++;
+           const clipped=Object.entries(rects.data).filter(([name,[right,scroll,client]])=>right>width+1||((name.startsWith('.')||name==='#settings'||name==='#overlayUrlWrap')&&scroll>client+1));
+           if(clipped.length||rects.doc>width+1){fails++;if(label==='wrap'||label==='combo')process.exitCode=1;}
            console.log('CAP_LAYOUT '+JSON.stringify({label,width,textScale,room:room.length,inner:rects.inner,doc:rects.doc,clipped}));
-           if(width===320&&textScale===2&&room.length>10&&label!=='stock'){
+           if(width===320&&textScale===2&&room.length>10&&(label==='zoom'||label==='combo')){
              const png=await page.screenshot({fullPage:true});
              console.log('CAP_PNG_'+label+'_BEGIN');
              for(const chunk of png.toString('base64').match(/.{1,120}/g))console.log(chunk);
@@ -80,7 +80,7 @@ jobs:
            }
            }
            }
-           console.log('CAP_TOTAL 36 layouts; '+fails+' overflow cases');
+           console.log('CAP_TOTAL 48 layouts; '+fails+' overflow cases');
            } finally {await browser.close();}
           })().catch(e=>{console.error(e);process.exitCode=1;});
           CAP_LAYOUT_JS
