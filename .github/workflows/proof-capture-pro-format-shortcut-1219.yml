@@ -1,0 +1,103 @@
+name: Capture Pro format shortcut browser proof
+on:
+  push:
+    branches: [dot/proof-capture-pro-format-shortcut-1219]
+    paths: [.github/workflows/proof-capture-pro-format-shortcut-1219.yml]
+permissions:
+  contents: read
+jobs:
+  chromium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22'
+      - name: Run isolated Chromium controls
+        run: |
+          mkdir -p "$RUNNER_TEMP/capture-shortcut"
+          cp -a .git "$RUNNER_TEMP/capture-shortcut/.git"
+          cd "$RUNNER_TEMP/capture-shortcut"
+          npm install --no-audit --no-fund --no-save playwright@1.56.1
+          npx playwright install --with-deps chromium
+          cat > proof.mjs <<'JS'
+          import { chromium } from "playwright";
+          import assert from "node:assert/strict";
+          import { readFile } from "node:fs/promises";
+          import { execFileSync } from "node:child_process";
+          const versions={before:"0a3db948fed9374645f1b39c153efa259975277c",after:"12b4abadf5b24dd45b9db1719d094a08eebbc1ed"};
+          const fixture="Caption A & B.";
+          const browser=await chromium.launch();
+          try {
+            for (const [name,ref] of Object.entries(versions)) {
+              const context=await browser.newContext({acceptDownloads:true});
+              const page=await context.newPage();
+              const errors=[];
+              page.on("pageerror",e=>errors.push(e.message));
+              await page.route("**/*", async route=>{
+                const {origin,pathname}=new URL(route.request().url());
+                if(origin!=="http://capture.test") return route.abort();
+                if (["/capture-pro.html","/text-rules.js"].includes(pathname)) return route.fulfill({
+                  contentType:pathname.endsWith(".html")?"text/html":"text/javascript",body:execFileSync("git",["show",ref+":"+pathname.slice(1)])
+                });
+                if (pathname==="/ws-publisher.js") return route.fulfill({contentType:"text/javascript",
+                  body:"window.createWSPublisher=()=>({connect(){},publish(){}});"});
+                return route.abort();
+              });
+              await page.addInitScript(text=>{
+                localStorage.setItem("transcription_review_12345",JSON.stringify({ts:Date.now(),cues:[{startMs:0,endMs:1234,text}]}));
+                window.recAttempts=0;
+                window.SpeechRecognition=class{start(){window.recAttempts++;}};
+              },fixture);
+              await page.goto("http://capture.test/capture-pro.html?room=review");
+              await page.getByRole("button",{name:"Recover last session"}).click();
+              await page.evaluate(()=>window.addEventListener("keydown",e=>{
+                if(e.ctrlKey&&(e.key==="s"||e.key==="S")) window.savedKey={prevented:e.defaultPrevented,focused:document.activeElement.id};
+              }));
+              let downloads=0;
+              page.on("download",()=>downloads++);
+              const select=page.getByLabel("Format",{exact:true});
+              const state=()=>page.evaluate(()=>window.savedKey);
+              const checkFile=async(ext,text)=>{
+                const [dl]=await Promise.all([page.waitForEvent("download"),page.keyboard.press("Control+s")]);
+                assert.ok(dl.suggestedFilename().endsWith("."+ext));
+                assert.ok((await readFile(await dl.path(),"utf8")).includes(text));
+              };
+              if(name==="before"){
+                await select.selectOption("vtt");
+                await select.focus();
+                await page.keyboard.press("Control+s");
+                assert.deepEqual(await state(),{prevented:false,focused:"exportFormat"});
+                assert.equal(downloads,0);
+                await page.locator("#btnDownload").focus();
+                await checkFile("vtt","Caption A &amp; B.");
+              }else{
+                for(const [ext,text] of [["srt",fixture],["vtt","Caption A &amp; B."],["txt",fixture]]){
+                  await select.selectOption(ext);
+                  await select.focus();
+                  await checkFile(ext,text);
+                  assert.deepEqual(await state(),{prevented:true,focused:"exportFormat"});
+                }
+                await select.selectOption("srt");
+                await select.focus();
+                await page.keyboard.press("ArrowDown");
+                assert.equal(await select.inputValue(),"vtt");
+                await page.keyboard.press("Space");
+                assert.equal(await page.evaluate(()=>window.recAttempts),0);
+                await page.keyboard.press("Escape");
+                await page.locator("#lang").focus();
+                await page.keyboard.press("Control+s");
+                assert.deepEqual(await state(),{prevented:false,focused:"lang"});
+                assert.equal(downloads,3);
+              }
+              assert.deepEqual(errors,[]);
+              console.log(name+" exact source "+ref+" passed");
+              await context.close();
+            }
+          } finally { await browser.close(); }
+          JS
+          node proof.mjs
