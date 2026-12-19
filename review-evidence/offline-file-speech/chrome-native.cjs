@@ -45,12 +45,14 @@ const server = http.createServer((req, res) => {
         (window.SpeechRecognition || window.webkitSpeechRecognition).available(config), config));
       return;
     }
-    assert.equal(mode, 'offline');
+    assert.ok(mode === 'offline' || mode === 'online-file');
     assert.equal(await page.evaluate(config =>
       (window.SpeechRecognition || window.webkitSpeechRecognition).available(config), config), 'available');
-    const probe = await ctx.newPage();
-    await assert.rejects(probe.goto('https://example.com/', { timeout: 4000 }), /ERR_|Timeout/);
-    await probe.close();
+    if (mode === 'offline') {
+      const probe = await ctx.newPage();
+      await assert.rejects(probe.goto('https://example.com/', { timeout: 4000 }), /ERR_|Timeout/);
+      await probe.close();
+    }
     await page.locator('#audio').setInputFiles(process.env.CLIP);
     await page.evaluate((single) => {
       document.querySelector('#run').onclick = () => {
@@ -119,7 +121,7 @@ const server = http.createServer((req, res) => {
     }, process.env.SINGLE === '1');
     await page.locator('#run').click();
     const r = await page.evaluate(() => window.transcription);
-    console.log('OFFLINE_RESULT', JSON.stringify(r));
+    console.log('RECOGNITION_RESULT', mode, JSON.stringify(r));
     assert.ok(r.trace.includes('start'));
     assert.equal(r.trace.at(-1), 'end');
     if (process.env.SINGLE === '1') {
