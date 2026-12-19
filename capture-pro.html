@@ -83,7 +83,7 @@
     <button id="btnCopyLink" class="ghost">Copy Overlay Link</button>
     <button id="btnMark" class="ghost">Mark Chapter</button>
     <button id="btnClear" class="ghost">Clear</button>
-    <button id="btnSettings" class="ghost">Settings</button>
+    <button id="btnSettings" class="ghost" aria-controls="settings" aria-expanded="false">Settings</button>
   </div>
 
   <div class="output-wrap">
@@ -442,7 +442,10 @@
       setRecStatus('warn','paused'); this.textContent='Resume'; this.classList.add('primary'); flushSegment();
     }
   });
-  document.getElementById('btnSettings').addEventListener('click', function(){ document.getElementById('settings').classList.toggle('open'); });
+  document.getElementById('btnSettings').addEventListener('click', function(){
+    var expanded = document.getElementById('settings').classList.toggle('open');
+    this.setAttribute('aria-expanded', String(expanded));
+  });
   document.getElementById('btnCopyLink').addEventListener('click', function(){ navigator.clipboard.writeText(overlayUrl).then(()=>{ this.textContent='Copied!'; setTimeout(()=> this.textContent='Copy Overlay Link', 1000); }); });
   document.getElementById('btnClear').addEventListener('click', function(){
     if (!confirm('Clear transcript?')) return;
