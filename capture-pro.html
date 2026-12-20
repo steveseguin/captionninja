@@ -75,7 +75,7 @@
 </head>
 <body>
   <div class="toolbar">
-    <span id="recStatus" class="pill warn">idle</span>
+    <span id="recStatus" class="pill warn" role="status">idle</span>
     <span id="wsStatus" class="pill warn">ws: connecting…</span>
     <div class="spacer"></div>
     <button id="btnToggle" class="primary">Start</button>
@@ -317,18 +317,49 @@
     try { if (!saveKey) return; localStorage.setItem(saveKey, JSON.stringify({ ts: Date.now(), cues: cues })); } catch(e) {}
   }
 
+  function failRecognition(message, action = 'Retry') {
+    if (recRestartTimer !== null) clearTimeout(recRestartTimer);
+    recRestartTimer = null;
+    recognition = null;
+    isRunning = false;
+    isPaused = false;
+    setRecStatus('err', message);
+    var button = document.getElementById('btnToggle');
+    button.textContent = action;
+    button.classList.add('primary');
+  }
+
   function startRecognition(){
     const SpeechRecognition = window.webkitSpeechRecognition || window.SpeechRecognition;
-    if (!SpeechRecognition) { setRecStatus('err','unsupported'); alert('Speech recognition not supported. Use Chrome, Edge, or Firefox 160+ on desktop.'); return; }
-    recognition = new SpeechRecognition(); recognition.lang = myLang; recognition.continuous = true; recognition.interimResults = true;
-    setRecStatus('ok','listening');
+    if (!SpeechRecognition) {
+      failRecognition('Speech recognition is unavailable in this browser.', 'Start');
+      return;
+    }
+    try {
+      recognition = new SpeechRecognition();
+      recognition.lang = myLang;
+      recognition.continuous = true;
+      recognition.interimResults = true;
+    } catch(e) {
+      failRecognition('Could not initialize speech recognition.');
+      return;
+    }
     var currentRecognition = recognition;
     recognition.onstart = function(){
       if (recognition !== currentRecognition || !isRunning || isPaused) return;
+      // start() can return while the browser is still waiting for permission.
+      if (!startEpoch) {
+        startEpoch = Date.now();
+        saveKey = 'transcription_' + roomID + '_' + startEpoch;
+      }
       setRecStatus('ok','listening');
     };
     recognition.onerror = function(e){
       if (recognition !== currentRecognition || !isRunning || isPaused) return;
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        failRecognition('Speech recognition permission denied. Check browser microphone settings, then retry.');
+        return;
+      }
       setRecStatus('err', 'error: '+e.error);
     };
     recognition.onend = function(){
@@ -345,9 +376,9 @@
       recRestartTimer = restartTimer;
     };
     recognition.onresult = function(event){
-      if (recognition !== currentRecognition) return;
+      if (recognition !== currentRecognition || !startEpoch) return;
       // Preserve final results from stop(), but ignore paused interim results below.
-      var now = Date.now(); if (!startEpoch) startEpoch = now; var rel = now - startEpoch;
+      var rel = Date.now() - startEpoch;
       var interim = '';
       for (var i = event.resultIndex; i < event.results.length; ++i) {
         var t = sanitize(event.results[i][0].transcript);
@@ -369,7 +400,19 @@
         }
       }
     };
-    try { recognition.start(); isRunning = true; isPaused = false; } catch(e) { setRecStatus('err','failed'); }
+    // Mark the attempt active before start so its callbacks see the correct state.
+    isRunning = true;
+    isPaused = false;
+    setRecStatus('warn', 'starting…');
+    try { currentRecognition.start(); }
+    catch(e) {
+      failRecognition('Could not start speech recognition.');
+      return;
+    }
+    if (recognition !== currentRecognition || !isRunning) return;
+    var button = document.getElementById('btnToggle');
+    button.textContent = 'Pause';
+    button.classList.remove('primary');
   }
 
   function flushSegment(){
@@ -433,8 +476,7 @@
   // Controls
   document.getElementById('btnToggle').addEventListener('click', function(){
     if (!isRunning || isPaused) {
-      if (!startEpoch) { startEpoch = Date.now(); saveKey = 'transcription_'+roomID+'_'+startEpoch; }
-      startRecognition(); this.textContent = 'Pause'; this.classList.remove('primary');
+      startRecognition();
     } else {
       isPaused = true; isRunning = false;
       if (recRestartTimer !== null) { clearTimeout(recRestartTimer); recRestartTimer = null; }
