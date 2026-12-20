@@ -526,17 +526,18 @@ toggleButton.addEventListener('click', () => {
 	isPaused = !isPaused;
 
 	if (isPaused) {
-		if (recognitionRecoveryTimer) {
-			clearTimeout(recognitionRecoveryTimer);
-			recognitionRecoveryTimer = null;
-		}
+		cancelRecognitionRecovery();
 		lastRecognitionResultAt = 0;
 		clearPendingInterimTranslation();
 		recognition.stop();
 		toggleButton.textContent = 'Resume Transcription';
 		toggleButton.classList.add('paused');
 	} else {
-		recognition.start();
+		if (lastRecognitionError === "stalled") {
+			scheduleRecognitionRecovery(0, true);
+		} else {
+			recognition.start();
+		}
 		toggleButton.textContent = 'Pause Transcription';
 		toggleButton.classList.remove('paused');
 	}
@@ -1649,6 +1650,7 @@ var recognition = null;
 var lastRecognitionError = "";
 var recognitionRecoveryTimer = null;
 var lastRecognitionResultAt = 0;
+// &stallrestart=MS sets the timeout without speech results. Use 0 to disable it.
 var recognitionStallMs = 30000;
 if (urlParams.has("stallrestart")) {
 	recognitionStallMs = parseInt(urlParams.get("stallrestart"), 10);
@@ -1777,10 +1779,43 @@ function holdPendingFinalIfInterimContinues(interimText) {
 	}
 }
 
-function scheduleRecognitionRecovery(delayMs, rebuildRecognizer = false) {
-	if (recognitionRecoveryTimer) {
-		clearTimeout(recognitionRecoveryTimer);
+// Force finalization of pending interim text
+function forceFinalization() {
+	if (!pendingInterim) return;
+
+	transcript += (transcript ? ' ' : '') + pendingInterim;
+	document.getElementById("input").value = transcript;
+	console.log("auto-finalized transcript:", transcript);
+
+	scheduleFinalSource(transcript);
+
+	// Clear finalized state; source history updates when the final is published.
+	transcript = "";
+	pendingInterim = "";
+	clearTimeout(silenceTimer);
+	silenceTimer = null;
+	clearPendingInterimTranslation();
+}
+
+function finishRecognition() {
+	if (useSpeechModeV2 && pendingInterim) {
+		forceFinalization();
 	}
+
+	// Save any pending transcript before restarting
+	if (transcript) {
+		scheduleFinalSource(transcript);
+		transcript = "";
+	}
+}
+
+function cancelRecognitionRecovery() {
+	clearTimeout(recognitionRecoveryTimer);
+	recognitionRecoveryTimer = null;
+}
+
+function scheduleRecognitionRecovery(delayMs, rebuildRecognizer = false) {
+	cancelRecognitionRecovery();
 
 	recognitionRecoveryTimer = setTimeout(function() {
 		recognitionRecoveryTimer = null;
@@ -1789,6 +1824,10 @@ function scheduleRecognitionRecovery(delayMs, rebuildRecognizer = false) {
 		}
 
 		if (rebuildRecognizer) {
+			// A stalled recognizer may never fire onend, even after abort().
+			if (lastRecognitionError === "stalled") {
+				finishRecognition();
+			}
 			const staleRecognition = recognition;
 			if (staleRecognition) {
 				staleRecognition.onstart = null;
@@ -1822,7 +1861,7 @@ setInterval(function() {
 		return;
 	}
 	console.warn("No speech results for " + Math.round(recognitionStallMs / 1000) + "s; restarting speech recognition");
-	lastRecognitionResultAt = Date.now();
+	lastRecognitionResultAt = 0;
 	lastRecognitionError = "stalled";
 	// Rebuild anyway if the stalled recognizer never reports that it ended
 	scheduleRecognitionRecovery(3000, true);
@@ -1836,6 +1875,7 @@ setInterval(function() {
 function setup() {
 	const SpeechRecognition = window.webkitSpeechRecognition || window.SpeechRecognition;
 	if (SpeechRecognition) {
+		lastRecognitionError = "";
 		recognition = new SpeechRecognition();
 		if (myLang && myLangCode) {
 			if (myLang.split("-")[0] == myLangCode) {
@@ -1852,7 +1892,7 @@ function setup() {
 		recognition.interimResults = true;
 		recognition.onstart = function() {
 			lastRecognitionError = "";
-			lastRecognitionResultAt = Date.now();
+			lastRecognitionResultAt = isPaused ? 0 : Date.now();
 			console.log("started transcription");
 			setTimeout(function() {
 				ends = 0;
@@ -1860,25 +1900,19 @@ function setup() {
 		};
 		recognition.onerror = function(event) {
 			console.error(event);
-			if (useSpeechModeV2 && event && event.error === "network") {
+			if (useSpeechModeV2 && event && event.error === "network" && lastRecognitionError !== "stalled") {
 				lastRecognitionError = "network";
 			}
 		};
 		recognition.onend = function(e) {
+			lastRecognitionResultAt = 0;
+			cancelRecognitionRecovery();
 			if (isPaused) {
 				return;
 			}
 			console.log("Stopped transcription");
 
-			if (useSpeechModeV2 && pendingInterim) {
-				forceFinalization();
-			}
-
-			// Save any pending transcript before restarting
-			if (transcript) {
-				scheduleFinalSource(transcript);
-				transcript = "";
-			}
+			finishRecognition();
 
 			const endEventType = (e && e.type) ? e.type : ((typeof event !== "undefined" && event && event.type) ? event.type : "");
 			if (endEventType === "end") {
@@ -1886,7 +1920,6 @@ function setup() {
 			}
 			const rebuildReason = lastRecognitionError;
 			const shouldRebuildRecognizer = (useSpeechModeV2 && rebuildReason === "network") || rebuildReason === "stalled";
-			lastRecognitionError = "";
 			if (ends > 3) {
 				alert("WARNING: Cannot enable transcription service...");
 			} else {
@@ -1898,23 +1931,6 @@ function setup() {
 				}
 			}
 		};
-
-		// Force finalization of pending interim text
-		function forceFinalization() {
-			if (!pendingInterim) return;
-
-			transcript += (transcript ? ' ' : '') + pendingInterim;
-			document.getElementById("input").value = transcript;
-			console.log("auto-finalized transcript:", transcript);
-
-			scheduleFinalSource(transcript);
-
-			// Clear finalized state; source history updates when the final is published.
-			transcript = "";
-			pendingInterim = "";
-			silenceTimer = null;
-			clearPendingInterimTranslation();
-		}
 
 		function processFinalTranscript(finalText) {
 			if (!finalText) {
@@ -1998,7 +2014,9 @@ function setup() {
 		// Replace the entire recognition.onresult handler with this
 		recognition.onresult = function(event) {
 		  counter += 1;
-		  lastRecognitionResultAt = Date.now();
+		  if (lastRecognitionResultAt) {
+			lastRecognitionResultAt = Date.now();
+		  }
 
 		  if (typeof(event.results) == 'undefined') {
 			console.log(event);

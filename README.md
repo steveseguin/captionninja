@@ -409,6 +409,7 @@ Browser speech recognition sometimes produces very long "interim" (non-finalized
 |-----------|-------------|---------|
 | `&autofinal=MS` | Finalize each preview after the specified time without a speech update. | `&autofinal=800` |
 | `&finaldebounce=MS` | Coalesce cumulative final results before sending them to the overlay. On `translate.html`, Android defaults to 900ms and other devices default to 0; set explicitly to override. | `&finaldebounce=1200` |
+| `&stallrestart=MS` | On `translate.html`, restart speech recognition after 30 seconds without results, including silence. Set the timeout in milliseconds or use `0` to disable it. | `&stallrestart=60000` |
 | `&maxwords=N` | Truncate interim text to last N words | `&maxwords=50` |
 | `&maxchars=N` | Truncate interim text to last N characters | `&maxchars=200` |
 | `&autosplit` | Auto-finalize on sentence boundaries (. ! ?) | `&autosplit` |
