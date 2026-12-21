@@ -214,11 +214,16 @@ const prepareAlignedMemoryFromBuffer = (Module, buffer, alignmentSize) => {
   var byteArray = new Int8Array(buffer);
   log(`Constructing Aligned memory. Size: ${byteArray.byteLength} bytes, Alignment: ${alignmentSize}`);
   var alignedMemory = new Module.AlignedMemory(byteArray.byteLength, alignmentSize);
-  log(`Aligned memory construction done`);
-  const alignedByteArrayView = alignedMemory.getByteArrayView();
-  alignedByteArrayView.set(byteArray);
-  log(`Aligned memory initialized`);
-  return alignedMemory;
+  try {
+    log(`Aligned memory construction done`);
+    const alignedByteArrayView = alignedMemory.getByteArrayView();
+    alignedByteArrayView.set(byteArray);
+    log(`Aligned memory initialized`);
+    return alignedMemory;
+  } catch (error) {
+    alignedMemory.delete();
+    throw error;
+  }
 }
 
 const releaseUnusedModels = route => {
@@ -313,21 +318,23 @@ quiet-translation: true
 gemm-precision: int8shiftAll
 `;
 
-  const alignedModelMemory = prepareAlignedMemoryFromBuffer(Module, modelBuffer, 256);
-  const alignedShortlistMemory = prepareAlignedMemoryFromBuffer(Module, shortListBuffer, 64);
-  const alignedVocabsMemoryList = new Module.AlignedMemoryList;
-  const owned = [alignedModelMemory, alignedShortlistMemory];
-  for (const item of downloadedVocabBuffers) {
-    const alignedMemory = prepareAlignedMemoryFromBuffer(Module, item, 64);
-    owned.push(alignedMemory);
-    alignedVocabsMemoryList.push_back(alignedMemory);
-  }
-
-  log(`Aligned model memory size: ${alignedModelMemory.size()}`);
-  log(`Aligned shortlist memory size: ${alignedShortlistMemory.size()}`);
-
-  log(`Translation Model config: ${modelConfig}`);
+  const owned = [];
+  let alignedVocabsMemoryList;
   try {
+    const alignedModelMemory = prepareAlignedMemoryFromBuffer(Module, modelBuffer, 256);
+    owned.push(alignedModelMemory);
+    const alignedShortlistMemory = prepareAlignedMemoryFromBuffer(Module, shortListBuffer, 64);
+    owned.push(alignedShortlistMemory);
+    alignedVocabsMemoryList = new Module.AlignedMemoryList;
+    for (const item of downloadedVocabBuffers) {
+      const alignedMemory = prepareAlignedMemoryFromBuffer(Module, item, 64);
+      owned.push(alignedMemory);
+      alignedVocabsMemoryList.push_back(alignedMemory);
+    }
+
+    log(`Aligned model memory size: ${alignedModelMemory.size()}`);
+    log(`Aligned shortlist memory size: ${alignedShortlistMemory.size()}`);
+    log(`Translation Model config: ${modelConfig}`);
     const translationModel = modernEngine
       ? new Module.TranslationModel(from.replace(/_/g, "-"), to.replace(/_/g, "-"), modelConfig, alignedModelMemory, alignedShortlistMemory, alignedVocabsMemoryList, null)
       : new Module.TranslationModel(modelConfig, alignedModelMemory, alignedShortlistMemory, alignedVocabsMemoryList);
@@ -335,8 +342,9 @@ gemm-precision: int8shiftAll
       Module, service, model: translationModel, list: alignedVocabsMemoryList, owned
     });
   } catch (error) {
-    alignedVocabsMemoryList.delete();
+    if (alignedVocabsMemoryList) alignedVocabsMemoryList.delete();
     owned.forEach(memory => memory.delete());
+    if (modernEngine) service.delete();
     throw error;
   }
 }
