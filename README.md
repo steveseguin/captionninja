@@ -476,9 +476,9 @@ Alternatively, use the "Download transcription" button that appears during sessi
 - `capture-pro.html`: A newer enhanced Capture UI page with better usability and exports. Same local recognition under the hood, plus:
   - Pause-based segmentation (configurable threshold) for cleaner SRT cues
   - Smarter line wrapping for SRT/WebVTT
-  - One-click downloads: SRT, WebVTT, Plain Text
+  - Format selector: SRT (default), WebVTT, or plain text
   - Autosave + recovery of last session
-  - Keyboard shortcuts: Space (pause/resume), Ctrl+S (download SRT), Ctrl+L (copy overlay URL), M (chapter mark)
+  - Keyboard shortcuts: Space (pause/resume), Ctrl+S (download captions in the selected format), Ctrl+L (copy overlay URL), M (chapter mark)
   - Status indicators for recognition and overlay connection
   - Overlay link helper with one-click copy
   - Optional profanity masking

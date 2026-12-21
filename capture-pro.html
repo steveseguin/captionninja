@@ -79,7 +79,9 @@
     <span id="wsStatus" class="pill warn">ws: connecting…</span>
     <div class="spacer"></div>
     <button id="btnToggle" class="primary">Start</button>
-    <button id="btnDownload">Download</button>
+    <label for="exportFormat">Format</label>
+      <select id="exportFormat"><option value="srt">SRT</option><option value="vtt">WebVTT</option><option value="txt">Plain text</option></select>
+      <button id="btnDownload">Download captions</button>
     <button id="btnCopyLink" class="ghost">Copy Overlay Link</button>
     <button id="btnMark" class="ghost">Mark Chapter</button>
     <button id="btnClear" class="ghost">Clear</button>
@@ -138,7 +140,7 @@
   </div>
 
   <div class="footer">
-    <span>Shortcuts: Space = Pause/Resume, Ctrl+S = Download SRT, Ctrl+L = Copy overlay link, M = Mark chapter</span>
+    <span>Shortcuts: Space = Pause/Resume, Ctrl+S = Download captions, Ctrl+L = Copy overlay link, M = Mark chapter</span>
   </div>
 
   <script src="ws-publisher.js"></script>
@@ -303,15 +305,27 @@
     var out = ''; for (var i=0;i<cues.length;i++){ var c=cues[i]; out += (i+1)+'\n'+formatSrtTime(c.startMs)+' --> '+formatSrtTime(c.endMs)+'\n'+ (elSpeaker.checked?('>> '):'') + wrapLines(c.text, parseInt(elLineLen.value||'42')) + '\n\n'; }
     return out;
   }
+  function formatVttTime(ms) {
+    var seconds = Math.floor(ms / 1000);
+    return String(Math.floor(seconds / 3600)).padStart(2, '0') + ':' +
+      String(Math.floor(seconds / 60) % 60).padStart(2, '0') + ':' +
+      String(seconds % 60).padStart(2, '0') + '.' + String(Math.floor(ms % 1000)).padStart(3, '0');
+  }
   function buildVtt() {
-    var out = 'WEBVTT\n\n'; for (var i=0;i<cues.length;i++){ var c=cues[i]; var start = formatSrtTime(c.startMs).replace(',', '.'); var end = formatSrtTime(c.endMs).replace(',', '.'); out += start + ' --> ' + end + '\n' + (elSpeaker.checked?('>> '):'') + wrapLines(c.text, parseInt(elLineLen.value||'42')) + '\n\n'; }
+    var out = 'WEBVTT\n\n';
+    for (var i = 0; i < cues.length; i++) {
+      var c = cues[i];
+      var text = (elSpeaker.checked ? '>> ' : '') + wrapLines(c.text, parseInt(elLineLen.value || '42')).trim();
+      text = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      out += formatVttTime(c.startMs) + ' --> ' + formatVttTime(c.endMs) + '\n' + text + '\n\n';
+    }
     return out;
   }
   function buildTxt() {
-    var out=''; for (var i=0;i<cues.length;i++){ out += wrapLines(cues[i].text, 80)+'\n'; } return out;
+    var out=''; for (var i=0;i<cues.length;i++){ out += wrapLines(cues[i].text, 80).trim()+'\n'; } return out;
   }
-  function download(name, text) {
-    var a = document.createElement('a'); a.href = 'data:text/plain;charset=utf-8,'+encodeURIComponent(text); a.download = name; a.style.display='none'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  function download(name, text, mime = 'text/plain') {
+    var a = document.createElement('a'); a.href = 'data:'+mime+';charset=utf-8,'+encodeURIComponent(text); a.download = name; a.style.display='none'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
   }
   function saveSnapshot() {
     try { if (!saveKey) return; localStorage.setItem(saveKey, JSON.stringify({ ts: Date.now(), cues: cues })); } catch(e) {}
@@ -451,14 +465,26 @@
     agg.open = false; agg.startMs = null; agg.lastMs = null; agg.text = '';
     cues = []; chapters = []; elFinal.innerHTML=''; elInterm.textContent=''; lastStopMs=0; localStorage.removeItem(saveKey);
   });
-  document.getElementById('btnDownload').addEventListener('click', function(){ flushSegment(); download('transcription_'+roomID+'_'+(startEpoch||Date.now())+'.srt', buildSrt()); });
+  document.getElementById('btnDownload').addEventListener('click', function(){
+    flushSegment();
+    var name = 'transcription_'+roomID+'_'+(startEpoch||Date.now());
+    var format = document.getElementById('exportFormat').value;
+    if (format === 'vtt') download(name+'.vtt', buildVtt(), 'text/vtt');
+    else if (format === 'txt') download(name+'.txt', buildTxt());
+    else download(name+'.srt', buildSrt());
+  });
   document.getElementById('btnMark').addEventListener('click', function(){ var now = Date.now(); if (!startEpoch) return; var rel = now - startEpoch; chapters.push({ ms: rel, label: 'Chapter '+(chapters.length+1) }); });
 
   // Keyboard shortcuts
   document.addEventListener('keydown', function(e){
-    var tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase(); if (tag === 'input' || tag === 'textarea') return;
-    if (e.code === 'Space') { e.preventDefault(); document.getElementById('btnToggle').click(); }
-    if (e.ctrlKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); document.getElementById('btnDownload').click(); }
+    var active = document.activeElement;
+    var tag = (active && active.tagName || '').toLowerCase();
+    var downloadShortcut = e.ctrlKey && (e.key === 's' || e.key === 'S');
+    // Save the chosen export even while its selector still has focus.
+    if (tag === 'input' || tag === 'textarea' || (tag === 'select' && active.id !== 'exportFormat')) return;
+    if (downloadShortcut) { e.preventDefault(); document.getElementById('btnDownload').click(); return; }
+    if (tag === 'select') return;
+    if (e.code === 'Space' && tag !== 'button') { e.preventDefault(); document.getElementById('btnToggle').click(); }
     if (e.ctrlKey && (e.key === 'l' || e.key === 'L')) { e.preventDefault(); navigator.clipboard.writeText(overlayUrl); }
     if (e.key === 'm' || e.key === 'M') { e.preventDefault(); document.getElementById('btnMark').click(); }
   });
