@@ -405,6 +405,16 @@
     };
   }
 
+  function openAITranslationOptions(endpoint, model, useResponses) {
+    // Existing custom providers (including ones serving a model called Luna)
+    // keep their current request shape until they opt into their own changes.
+    const officialEndpoint = DEFAULTS.openAIBase + (useResponses ? '/responses' : '/chat/completions');
+    if (endpoint === officialEndpoint && model === 'gpt-6-luna') {
+      return useResponses ? { reasoning: { effort: 'none' } } : { reasoning_effort: 'none' };
+    }
+    return { temperature: 0 };
+  }
+
   async function translateWithOpenAIChat(config, text, sourceLang, targetLang, options) {
     const endpoint = resolveOpenAIEndpoint(config.endpoint, 'chat/completions');
     const prompt = buildPrompt(sourceLang, targetLang, config.autoDetect);
@@ -423,7 +433,7 @@
       headers,
       body: JSON.stringify({
         model,
-        temperature: 0,
+        ...openAITranslationOptions(endpoint, model, false),
         messages: [
           {
             role: 'system',
@@ -474,7 +484,7 @@
       headers,
       body: JSON.stringify({
         model,
-        temperature: 0,
+        ...openAITranslationOptions(endpoint, model, true),
         input: [
           {
             role: 'system',
