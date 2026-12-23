@@ -1,12 +1,13 @@
-name: Verify current overlay behaviors (scratch only)
+name: Verify explicit clear starts fresh translation context (scratch only)
 on:
   push:
     branches: [dot/verify-caption-hosted-tts-queue]
 permissions:
   contents: read
 jobs:
-  exact-source:
+  clear-context:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -14,119 +15,23 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
-      - name: Current source renderer and shared helper, no network/audio
+      - name: Exact stock and candidate, actual shared helper and both overlay renderers
         shell: bash
         run: |
           set -euo pipefail
           git fetch --no-tags --depth=1 origin 874d742f14a5fa6c4763825ee7834f18fca11e91
-          git cat-file blob 874d742f14a5fa6c4763825ee7834f18fca11e91:overlay-translation.js > /tmp/overlay-translation.js
-          git cat-file blob 874d742f14a5fa6c4763825ee7834f18fca11e91:overlay.html > /tmp/overlay.html
-          cat >/tmp/overlay-previous-drafts.test.cjs <<'JS'
-          const assert = require('node:assert/strict');
-          const fs = require('node:fs');
-          const vm = require('node:vm');
-          const test = require('node:test');
-          const helper = fs.readFileSync('/tmp/overlay-translation.js','utf8');
-          const overlay = fs.readFileSync('/tmp/overlay.html','utf8');
-          function section(start,end) {
-            const i=overlay.indexOf(start),j=overlay.indexOf(end,i+start.length);
-            assert.ok(i>=0 && j>i,start); return overlay.slice(i,j);
-          }
-          const actual = section('function preserveOriginal(', '// TTS settings initialization') +
-            section('function handleSocketMessage(', 'var privateViewer =') +
-            section('function processReply(data){', '// connectWebSocket owns reconnects');
-          const tick=()=>new Promise(resolve=>setImmediate(resolve));
-          function harness({remote=false,context=false,translate=true,from='en',target='fr'}={}) {
-            const layers={output:{innerHTML:''},interm:{innerHTML:''}},workers=[],requests=[],rendered=[],forwarded=[];
-            class Worker {
-              constructor(){this.sent=[];workers.push(this);}
-              postMessage(m){this.sent.push(Array.from(m));}
-              emit(...data){this.onmessage?.({data});}
-              terminate(){this.terminated=true;}
-            }
-            const providers=remote?{
-              resolveConfig:()=>({autoDetect:false,timeoutMs:30000}),
-              canUseRemoteProvider:()=>true,
-              buildCacheKey:(_cfg,text,from,target)=>[from,target,text].join('|'),
-              translateText(_cfg,text,from,target,{signal}){
-                let resolve,reject;
-                const promise=new Promise((res,rej)=>{resolve=res;reject=rej;});
-                requests.push({text,from,target,signal,resolve,reject});return promise;
-              }
-            }:undefined;
-            const scope=vm.createContext({
-              window:{Worker,CaptionTranslationProviders:providers}, Worker, AbortController, performance,
-              console:{log(){},warn(){},error(){}},setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},
-              document:{getElementById:id=>layers[id]}, urldata:undefined,
-              urlParams:new URLSearchParams(), currentLanguage:'en-US', dualOverlay:false,
-              label:'', clearOnNew:false, intermClear:false, interimMaxLines:null, idle:null, timeoutSpeed:0,
-              sanitize:text=>text,buildLineMarkup:text=>text?text+'|':'',enforceMaxLines(){},adjustIntermVisibility(){},
-              tts:{speak(){}}
-            });
-            vm.runInContext(helper+'\n'+actual,scope);
-            const translator=translate?scope.createOverlayTranslator(new URLSearchParams('fromlang='+from),target,{
-              useContext:context,status(){},
-              onCaption:data=>{rendered.push({...data});scope.processReply(data);},
-              onTranslation:(...args)=>forwarded.push(args.slice(0,2))
-            }):null;
-            scope.translateCaption=translator;
-            return {scope,layers,workers,requests,rendered,forwarded,translator,
-              send(data){ return scope.handleSocketMessage({data:JSON.stringify(data)});},
-              ready(){let w=workers[0];w.emit('import_reply');w.emit('load_model_reply','Model successfully loaded');return w;},
-            };
-          }
-          function reply(w,text,id){w.emit('translate_reply',text,id??w.sent.at(-1)[4]);}
-          test('clear direct and same-language overlay displays both empty layers',async()=>{
-            for(const h of [harness({translate:false}),harness({target:'en'})]){
-              h.send({final:'visible'});await tick();h.send({interm:'partial'});await tick();
-              assert.equal(h.layers.output.innerHTML,'visible|');assert.equal(h.layers.interm.innerHTML,'partial|');
-              h.send({final:'',c:true});assert.equal(h.layers.output.innerHTML,'');assert.equal(h.layers.interm.innerHTML,'');
-            }
-          });
-          test('remote clear immediately renders, aborts old final and drops late final/interim',async()=>{
-            const h=harness({remote:true});h.send({final:'older'});h.send({interm:'older partial'});
-            assert.equal(h.requests.length,2);
-            h.send({final:'',c:true});assert.equal(h.layers.output.innerHTML,'');assert.equal(h.layers.interm.innerHTML,'');
-            assert.equal(h.requests[0].signal.aborted,true);
-            h.send({final:'fresh'});h.requests[2].resolve({translatedText:'nouveau'});await tick();
-            h.requests[0].resolve({translatedText:'obsolete'});h.requests[1].resolve({translatedText:'obsolete partial'});await tick();
-            assert.equal(h.layers.output.innerHTML,'nouveau|');assert.equal(h.layers.interm.innerHTML,'');
-            assert.deepEqual(h.rendered.map(x=>x.final),['','nouveau']);
-            assert.deepEqual(h.forwarded,[['nouveau','fresh']]);
-          });
-          test('local clear releases queued final and interim; both late replies ignored',async()=>{
-            const h=harness();const w=h.ready();h.send({final:'old'});const id=w.sent.at(-1)[4];
-            h.send({interm:'old partial'});const partial=w.sent.at(-1)[4];h.send({final:'',c:true});
-            h.send({final:'fresh'});const fresh=w.sent.at(-1)[4];reply(w,['obsolete'],id);reply(w,['obsolete partial'],partial);
-            reply(w,['nouveau'],fresh);await tick();
-            assert.equal(h.layers.output.innerHTML,'nouveau|');assert.equal(h.layers.interm.innerHTML,'');
-            assert.deepEqual(h.rendered.map(x=>x.final),['','nouveau']);
-          });
-          test('empty local final and interim translate results retain original metadata and renderer output',async()=>{
-            const h=harness();const w=h.ready();
-            h.send({final:'first original',label:'speaker',ln:'en'});reply(w,[]);await tick();
-            assert.equal(h.layers.output.innerHTML,'first original|');assert.equal(h.rendered[0].label,'speaker');
-            h.send({interm:'partial original'});reply(w,null);await tick();assert.equal(h.layers.interm.innerHTML,'partial original|');
-            h.send({final:'fresh'});reply(w,['nouveau']);await tick();assert.equal(h.layers.output.innerHTML,'first original|nouveau|');
-            assert.equal(h.layers.interm.innerHTML,'');assert.deepEqual(h.forwarded,[['nouveau','fresh']]);
-          });
-          test('a later local reply falls back to an original skipped caption in arrival order',async()=>{
-            const h=harness();const w=h.ready();h.send({final:'one'});h.send({final:'two'});reply(w,['deux']);await tick();
-            assert.equal(h.layers.output.innerHTML,'one|deux|');assert.deepEqual(h.forwarded,[['deux','two']]);
-          });
-          test('context retains same base language and untagged input, resets on explicit switch via interim',async()=>{
-            const h=harness({remote:true,context:true,from:'en',target:'fr'});
-            for(const row of [{final:'one',ln:'en-US'},{final:'two',ln:'en-GB'},{final:'three'},{interm:'vier',ln:'de-DE'},{final:'fünf'},{final:'sechs',ln:'de-AT'}]){
-              h.send(row);const q=h.requests.at(-1);q.resolve({translatedText:'translated '+q.text});await tick();
-            }
-            assert.deepEqual(h.requests.map(x=>[x.from,x.text]),[['en','one'],['en','one two'],['en','one two three'],['de','vier'],['de','fünf'],['de','fünf sechs']]);
-            assert.equal(h.forwarded.length,5);
-          });
-          test('same-language and failed translations render original without Streamer.bot callback',async()=>{
-            const h=harness({remote:true});h.send({final:'déjà',ln:'fr'});await tick();assert.equal(h.requests.length,0);
-            h.send({final:'fallback',ln:'en'});h.requests[0].reject(new Error('fixture'));await tick();
-            assert.equal(h.layers.output.innerHTML,'déjà|fallback|');assert.deepEqual(h.forwarded,[]);
-          });
-          
-          JS
-          node --test /tmp/overlay-previous-drafts.test.cjs
+          cp overlay-translation.js /tmp/candidate-overlay-translation.js
+          for f in overlay-translation.js overlay.html overlay_enhanced.html editor.html; do
+            git cat-file blob 874d742f14a5fa6c4763825ee7834f18fca11e91:$f > "$f"
+          done
+          if node --test relay/test/overlay-clear-context.test.cjs > /tmp/stock.log 2>&1; then
+            cat /tmp/stock.log
+            exit 1
+          fi
+          cat /tmp/stock.log
+          grep -q '# fail 10' /tmp/stock.log
+          grep -q '# pass 2' /tmp/stock.log
+          grep -q 'cleared caption must not reappear' /tmp/stock.log
+          cp /tmp/candidate-overlay-translation.js overlay-translation.js
+          node --check overlay-translation.js
+          node --test relay/test/overlay-clear-context.test.cjs
