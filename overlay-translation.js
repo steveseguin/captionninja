@@ -19,8 +19,11 @@ function createOverlayTranslator(params, target, options) {
   const localReplies = new Map();
   let worker;
   let requestedSource;
+  let readySource;
+  let imported = false;
   let requestedModel = 0;
   let loadedModel = 0;
+  let importTimer;
   let replyTimer;
   let nextId = 0;
   let latestReady = 0;
@@ -43,20 +46,27 @@ function createOverlayTranslator(params, target, options) {
   }
 
   function startLocalWorker() {
-    requestedSource = null;
+    requestedSource = readySource = null;
+    imported = false;
     requestedModel = loadedModel = 0;
-    worker = new Worker('worker.js?ver=35');
-    worker.onmessage = function (event) {
+    const localWorker = worker = new Worker('worker.js?ver=35');
+    localWorker.onmessage = function (event) {
+      if (worker !== localWorker) return;
       const [command, result, id] = event.data;
       if (command === 'import_error') {
         options.status('Local translation unavailable');
         stopLocalWorker();
       } else if (command === 'import_reply') {
+        clearTimeout(importTimer);
+        importTimer = null;
+        imported = true;
         loadModel();
-      } else if (command === 'load_model_reply') {
+      } else if (command === 'load_model_reply' && loadedModel < requestedModel) {
         loadedModel++;
+        readySource = typeof result === 'string' && result.startsWith('Model successfully loaded') ? requestedSource : null;
         options.status(result);
         watchLocalReplies();
+        loadModel();
       } else if (command === 'translate_reply' && localReplies.has(id)) {
         // worker.js processes messages serially. A later reply means the
         // worker skipped the earlier caption. Display its original text.
@@ -68,11 +78,18 @@ function createOverlayTranslator(params, target, options) {
         watchLocalReplies();
       }
     };
-    worker.onerror = function () {
+    localWorker.onerror = function () {
+      if (worker !== localWorker) return;
       options.status('Translation worker failed');
       stopLocalWorker();
     };
-    worker.postMessage(['import']);
+    // Own the deadline here so a stalled startup cannot block its own watchdog.
+    importTimer = setTimeout(function () {
+      if (worker !== localWorker || imported) return;
+      options.status('Local translation startup timed out');
+      stopLocalWorker();
+    }, 120000);
+    localWorker.postMessage(['import']);
   }
 
   function clearLocalReplies() {
@@ -83,6 +100,8 @@ function createOverlayTranslator(params, target, options) {
   }
 
   function stopLocalWorker() {
+    clearTimeout(importTimer);
+    importTimer = null;
     clearLocalReplies();
     worker.onmessage = worker.onerror = null;
     worker.terminate();
@@ -106,9 +125,9 @@ function createOverlayTranslator(params, target, options) {
     return !config.autoDetect && source.split('-')[0].toLowerCase() === target.toLowerCase();
   }
 
-  // The worker processes commands in order. A caption can arrive before import_reply.
+  // Keep only one load outstanding: worker replies do not identify the pair.
   function loadModel() {
-    if (requestedSource === source || sameLanguage()) return;
+    if (!imported || loadedModel < requestedModel || requestedSource === source || sameLanguage()) return;
     requestedSource = source;
     options.status('Installing model...');
     requestedModel++;
@@ -116,7 +135,6 @@ function createOverlayTranslator(params, target, options) {
   }
 
   function translateLocal(text, id) {
-    loadModel();
     return new Promise(function (resolve) {
       worker.postMessage(['translate', source, target, text.split('\n'), id]);
       localReplies.set(id, { resolve, model: requestedModel });
@@ -192,9 +210,14 @@ function createOverlayTranslator(params, target, options) {
           options.status('Translation error: ' + error.message);
         }
       } else if (worker && !sameLanguage()) {
-        paragraphs = await translateLocal(text, id);
-        if (paragraphs && paragraphs.join('').trim()) {
-          translation = paragraphs.join('<br /><br />');
+        loadModel();
+        // Do not put startup captions behind an unbounded download. Only
+        // captions received after this pair is ready enter the worker queue.
+        if (loadedModel === requestedModel && readySource === source) {
+          paragraphs = await translateLocal(text, id);
+          if (paragraphs && paragraphs.join('').trim()) {
+            translation = paragraphs.join('<br /><br />');
+          }
         }
       }
 
