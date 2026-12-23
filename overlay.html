@@ -331,11 +331,11 @@
 		return ui;
 	  }
 
-	  speak(text, allow = false) {
+	  speak(text, allow = false, queuedLanguage = null) {
 		if ((!this.speech && !allow) || !text) return;
 
 		// Use explicitly set language or fall back to current language
-		const languageToUse = this.settings.speechLang || currentLanguage;
+		const languageToUse = queuedLanguage || this.settings.speechLang || currentLanguage;
 
 		if (this.settings.google.apiKey) {
 		  if (!this.premiumQueueActive) {
@@ -426,15 +426,17 @@
 		}
 	  }
 
-	  googleTTS(text) {
+	  googleTTS(text, language) {
 		this.premiumQueueActive = true;
 		const url = `https://texttospeech.googleapis.com/v1beta1/text:synthesize?key=${this.settings.google.apiKey}`;
+		const languageCode = String(language || 'en-US').toLowerCase();
+		const voiceName = this.settings.google.voiceName || (languageCode === 'en-gb' ? 'en-GB-Standard-A' : null);
 		
 		const data = {
 		  input: { text },
 		  voice: {
-			languageCode: this.settings.speechLang.toLowerCase() || 'en-US',
-			name: this.settings.google.voiceName || "en-GB-Standard-A",
+			languageCode,
+			...(voiceName ? { name: voiceName } : {}),
 			ssmlGender: this.settings.voiceGender ? this.settings.voiceGender.toUpperCase() : "FEMALE"
 		  },
 		  audioConfig: {
@@ -550,7 +552,8 @@
 	  finishedAudio() {
 		this.premiumQueueActive = false;
 		if (this.premiumQueueTTS.length) {
-		  this.speak(this.premiumQueueTTS.shift());
+		  const next = this.premiumQueueTTS.shift();
+		  this.speak(next.text, false, next.language);
 		}
 		this.updateUIState(false);
 	  }
