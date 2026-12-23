@@ -1,0 +1,35 @@
+name: Verify hosted caption TTS queue (scratch only)
+on:
+  push:
+    branches: [dot/verify-caption-hosted-tts-queue]
+permissions:
+  contents: read
+jobs:
+  exact-source:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Compare exact stock and candidate TTS class with mocked fetch/audio
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 --no-tags origin 874d742f14a5fa6c4763825ee7834f18fca11e91 eb845071281db4992e8855228938287562fff61b
+          git cat-file blob 874d742f14a5fa6c4763825ee7834f18fca11e91:overlay.html > /tmp/stock.html
+          git cat-file blob eb845071281db4992e8855228938287562fff61b:overlay.html > /tmp/candidate.html
+          git cat-file blob eb845071281db4992e8855228938287562fff61b:relay/test/overlay-tts-queue.test.cjs > /tmp/overlay-tts-queue.test.cjs
+          set +e
+          CAPTION_OVERLAY_SOURCE=/tmp/stock.html node --test /tmp/overlay-tts-queue.test.cjs > /tmp/stock.log 2>&1
+          result=$?
+          set -e
+          cat /tmp/stock.log
+          test "$result" -eq 1
+          grep -Fx '# tests 7' /tmp/stock.log
+          grep -Fx '# fail 5' /tmp/stock.log
+          CAPTION_OVERLAY_SOURCE=/tmp/candidate.html node --test /tmp/overlay-tts-queue.test.cjs | tee /tmp/candidate.log
+          grep -Fx '# pass 7' /tmp/candidate.log
+          grep -Fx '# fail 0' /tmp/candidate.log
