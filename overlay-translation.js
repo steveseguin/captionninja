@@ -152,6 +152,7 @@ function createOverlayTranslator(params, target, options) {
     if (data.c === true && data.final === '') {
       // Clear immediately, even if an earlier translation is still pending.
       clearedThrough = nextId;
+      messageHistory.length = 0;
       lastFinal = Promise.resolve();
       for (const request of pendingRequests.values()) request.controller.abort();
       pendingRequests.clear();
