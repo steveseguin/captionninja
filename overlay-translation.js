@@ -132,8 +132,14 @@ function createOverlayTranslator(params, target, options) {
       if (cached && Date.now() - cached.timestamp < CACHE_DURATION) return cached.translation;
     }
 
-    const request = { controller: new AbortController(), timer: null };
-    if (!interim) pendingRequests.set(id, request);
+    const request = { controller: new AbortController(), timer: null, ceiling: null };
+    if (!interim) {
+      // A lone (or entirely stalled) final must eventually display its
+      // original. Preserve the shorter head-of-line deadline below, and
+      // allow slow healthy providers at least 30s or three configured waits.
+      request.ceiling = setTimeout(() => request.controller.abort(), Math.max(30000, config.timeoutMs * 3));
+      pendingRequests.set(id, request);
+    }
     try {
       const settings = Object.assign({}, config, { autoDetect });
       const result = await providers.translateText(settings, text, from, target, { signal: request.controller.signal });
@@ -144,6 +150,7 @@ function createOverlayTranslator(params, target, options) {
       return result.translatedText;
     } finally {
       clearTimeout(request.timer);
+      clearTimeout(request.ceiling);
       pendingRequests.delete(id);
     }
   }
@@ -153,7 +160,11 @@ function createOverlayTranslator(params, target, options) {
       // Clear immediately, even if an earlier translation is still pending.
       clearedThrough = nextId;
       lastFinal = Promise.resolve();
-      for (const request of pendingRequests.values()) request.controller.abort();
+      for (const request of pendingRequests.values()) {
+        clearTimeout(request.timer);
+        clearTimeout(request.ceiling);
+        request.controller.abort();
+      }
       pendingRequests.clear();
       clearLocalReplies();
       options.onCaption(data);
