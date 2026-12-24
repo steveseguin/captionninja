@@ -1,37 +1,33 @@
-name: Verify explicit clear starts fresh translation context (scratch only)
+name: Verify remote caption final ceiling (scratch)
 on:
   push:
     branches: [dot/verify-caption-hosted-tts-queue]
 permissions:
   contents: read
 jobs:
-  clear-context:
+  exact:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '22'
-      - name: Exact stock and candidate, actual shared helper and both overlay renderers
+      - name: Mock fetch and fake timers through actual provider and overlay sources
         shell: bash
         run: |
           set -euo pipefail
-          git fetch --no-tags --depth=1 origin 874d742f14a5fa6c4763825ee7834f18fca11e91
-          cp overlay-translation.js /tmp/candidate-overlay-translation.js
-          for f in overlay-translation.js overlay.html overlay_enhanced.html editor.html; do
-            git cat-file blob 874d742f14a5fa6c4763825ee7834f18fca11e91:$f > "$f"
-          done
-          if node --test relay/test/overlay-clear-context.test.cjs > /tmp/stock.log 2>&1; then
-            cat /tmp/stock.log
-            exit 1
+          BASE=874d742f14a5fa6c4763825ee7834f18fca11e91
+          CANDIDATE=5381e5c89b6784e93976a8a1310c3751d1f635d4
+          git init
+          git remote add origin https://github.com/steveseguin/captionninja.git
+          git fetch --no-tags --depth=1 origin "$BASE" "$CANDIDATE" "$GITHUB_SHA"
+          mkdir -p relay/test
+          git cat-file blob "$BASE:translation-providers.js" > translation-providers.js
+          git cat-file blob "$BASE:overlay-translation.js" > overlay-translation.js
+          git cat-file blob "$CANDIDATE:relay/test/overlay-remote-final-timeout.test.cjs" > relay/test/overlay-remote-final-timeout.test.cjs
+          if node --test relay/test/overlay-remote-final-timeout.test.cjs > /tmp/stock.log 2>&1; then
+            cat /tmp/stock.log; exit 1
           fi
           cat /tmp/stock.log
-          grep -q '# fail 10' /tmp/stock.log
-          grep -q '# pass 2' /tmp/stock.log
-          grep -q 'cleared caption must not reappear' /tmp/stock.log
-          cp /tmp/candidate-overlay-translation.js overlay-translation.js
+          grep -F '# fail 4' /tmp/stock.log
+          grep -F '# pass 3' /tmp/stock.log
+          git cat-file blob "$CANDIDATE:overlay-translation.js" > overlay-translation.js
           node --check overlay-translation.js
-          node --test relay/test/overlay-clear-context.test.cjs
+          node --test relay/test/overlay-remote-final-timeout.test.cjs
