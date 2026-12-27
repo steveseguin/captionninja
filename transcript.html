@@ -298,7 +298,7 @@
         const up=document.createElement('button'); up.textContent='↑'; up.title='Move up'; up.onclick=()=>{ if(idx>0){ const t=sections[idx]; sections[idx]=sections[idx-1]; sections[idx-1]=t; renderList(); } };
         const down=document.createElement('button'); down.textContent='↓'; down.title='Move down'; down.onclick=()=>{ if(idx<sections.length-1){ const t=sections[idx]; sections[idx]=sections[idx+1]; sections[idx+1]=t; renderList(); } };
         const play=document.createElement('button'); play.textContent='Play'; play.onclick=()=>{ selectSection(s.id); startSectionPlayback(s.id, true); };
-        const del=document.createElement('button'); del.textContent='Del'; del.onclick=()=>{ if(confirm('Delete this section?')){ const wasCurrent = s.id===currentId; sections = sections.filter(x=>x.id!==s.id); if (wasCurrent){ currentId = sections[0]?.id || null; loadEditor(currentId); } renderList(); } };
+        const del=document.createElement('button'); del.textContent='Del'; del.onclick=()=>{ if(confirm('Delete this section?')){ if (playingSectionId === s.id) stopPlayback(); const wasCurrent = s.id===currentId; sections = sections.filter(x=>x.id!==s.id); if (wasCurrent){ currentId = sections[0]?.id || null; loadEditor(currentId); } renderList(); } };
         btns.appendChild(up); btns.appendChild(down); btns.appendChild(play); btns.appendChild(del);
         row.appendChild(left); row.appendChild(btns);
         row.onclick = (e)=>{ if(e.target.tagName==='BUTTON') return; selectSection(s.id); };
@@ -318,7 +318,7 @@
       const s = { id: uid(), title: '', text: '' };
       sections.push(s); currentId = s.id; renderList(); loadEditor(currentId);
     };
-    document.getElementById('clearAll').onclick = function(){ if(confirm('Clear all sections?')){ sections=[]; currentId=null; renderList(); loadEditor(null);} };
+    document.getElementById('clearAll').onclick = function(){ if(confirm('Clear all sections?')){ stopPlayback(); sections=[]; currentId=null; renderList(); loadEditor(null);} };
     document.getElementById('splitPara').onclick = function(){
       const txt = textEl.value || '';
       const parts = txt.split(/\n\s*\n+/).map(s=>s.trim()).filter(Boolean);
@@ -339,6 +339,14 @@
     let playing = false; let paused = false; let timers = []; let queue = []; let queueIndex = 0; let playAll = false; let playingSectionId = null;
 
     function clearTimers(){ timers.forEach(t=>clearTimeout(t)); timers=[]; }
+
+    function stopPlayback(){
+      if (playing && controlRollEl.checked) sendRollControl('stop', {});
+      clearTimers();
+      playing = false; paused = false; queue = []; queueIndex = 0; playAll = false; playingSectionId = null;
+      document.getElementById('pauseBtn').textContent = 'Pause';
+      setStatus('Playback stopped.');
+    }
 
     function splitIntoChunks(text){
       let t = (text||'').replace(/\s+/g,' ').trim();
