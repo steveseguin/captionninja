@@ -101,7 +101,8 @@ export async function runtime(name) {
   if (typeof DecompressionStream === 'undefined') throw new Error('This browser cannot unpack models.');
   function binaryURL(suffix) {
     const url = new URL('../thirdparty/tiny/' + name + suffix + '.wasm', import.meta.url);
-    const version = suffix === '-mt-relaxed' ? (name === 'tinytranslate' ? '-cn2' : '') : '-cn3';
+    let version = name === 'tinyasr' ? '-cn4' : '-cn3';
+    if (suffix === '-mt-relaxed') version = name === 'tinytranslate' ? '-cn2' : '';
     url.searchParams.set('v', revisions[name] + version);
     return url;
   }
@@ -116,7 +117,7 @@ export async function runtime(name) {
           error instanceof WebAssembly.CompileError) throw error;
       const prior = name === 'tinytranslate'
         ? [['-relaxed', '-cn2'], ['', '-cn2'], ['-relaxed', '-cn1']]
-        : [['-relaxed', '-cn2'], ['-relaxed', '-cn1'], ['-relaxed', ''], ['', '']];
+        : [['-relaxed', '-cn3'], ['', '-cn3'], ['-relaxed', '-cn2'], ['-relaxed', '-cn1'], ['-relaxed', ''], ['', '']];
       for (const [build, version] of prior) {
         if (!suffix && build) continue;
         const key = binaryURL(build);

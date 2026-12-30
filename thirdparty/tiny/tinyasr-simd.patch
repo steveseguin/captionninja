@@ -1,7 +1,7 @@
 diff --git a/src/kernels.rs b/src/kernels.rs
 --- a/src/kernels.rs
 +++ b/src/kernels.rs
-@@ -1838,7 +1838,19 @@
+@@ -1838,13 +1838,26 @@
              // Same integer sums with two instruction sequences. Time equal
              // halves of real blocks during warmup, then keep the faster one.
              std::thread_local! {
@@ -15,9 +15,19 @@ diff --git a/src/kernels.rs b/src/kernels.rs
 +                    i32x4_all_true(i32x4_eq(v, i32x4(-11, 23, 18, -21)))
 +                };
                  static TRIAL: core::cell::Cell<(u32, f64, f64)> = const { core::cell::Cell::new((0, 0.0, 0.0)) };
-+            }
+             }
 +            if !DOT_OK.with(|ok| *ok) {
 +                return self.block_kernel::<false>(path, act, p0, p1, m, jp0, jp1, bias, out, r0, c0, stride);
-             }
++            }
              let (count, mul, dot) = TRIAL.get();
-             // Ignore early compilation time. Use a margin before switching
+-            // Ignore early compilation time. Use a margin before switching
+-            // and cap samples even on browsers with a coarse clock.
++            // Ignore early compilation. With 1 ms timers individual halves
++            // can read as zero. Accumulate enough real work to compare them
++            // and cap the number of samples even if the clock stalls.
+             const WARMUP: u32 = 192;
+-            let finished = count >= WARMUP + 120 || (count >= WARMUP + 16 && mul + dot >= 0.08);
++            let finished = count >= WARMUP + 640 || (count >= WARMUP + 96 && mul + dot >= 0.18);
+             if finished && dot < 0.94 * mul {
+                 return self.block_kernel::<true>(path, act, p0, p1, m, jp0, jp1, bias, out, r0, c0, stride);
+             }

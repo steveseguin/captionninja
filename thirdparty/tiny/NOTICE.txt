@@ -15,8 +15,11 @@ typed task callbacks to the browser workers.
 For tinyasr.wasm and tinyasr-relaxed.wasm, run git apply tinyasr.patch
 at the root of the TinyASR checkout. Both reuse audio features and encoder
 inputs and can reuse an end-of-turn score after verifying the input features.
-The standard SIMD build times two integer kernels during warmup. The relaxed
-SIMD build uses four-lane INT4 dot products and SIMD activation sums.
+During a quiet pause, both builds can prepare the next scheduled search.
+They check the actual audio features, timing and search mode before reuse.
+The standard SIMD build compares two integer kernels during warmup over
+multiple clock ticks. The relaxed SIMD build uses four-lane INT4 dot
+products and SIMD activation sums.
 
 For tinytranslate-relaxed.wasm, run git apply tinytranslate.patch at the
 root of the TinyTranslate checkout. This adds SIMD half-precision conversion,

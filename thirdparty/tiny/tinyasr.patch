@@ -449,6 +449,35 @@ diff --git a/src/kernels.rs b/src/kernels.rs
                          for pp in 0..4 {
                              for (l, &(ri, oi)) in lanes.iter().enumerate() {
                                  let (r, o) = (2 * p + ri, jp * 8 + 2 * pp + oi);
+diff --git a/src/fbank.rs b/src/fbank.rs
+--- a/src/fbank.rs
++++ b/src/fbank.rs
+@@ -30,6 +30,11 @@
+ }
+
+ impl Fbank {
++    pub fn shared() -> &'static Self {
++        static BANK: std::sync::OnceLock<Fbank> = std::sync::OnceLock::new();
++        BANK.get_or_init(Fbank::new)
++    }
++
+     pub fn new() -> Fbank {
+         let window = (0..LEN)
+             .map(|i| (0.5 - 0.5 * (2.0 * core::f64::consts::PI * i as f64 / (LEN - 1) as f64).cos()).powf(0.85) as f32)
+@@ -81,7 +86,12 @@
+         let mut w = [0f32; LEN];
+         if start >= off as isize && (start as usize + LEN) <= off + x.len() {
+             let s0 = start as usize - off;
+-            w.copy_from_slice(&x[s0..s0 + LEN]);
++            let samples = &x[s0..s0 + LEN];
++            if samples[0] == 0.0 && samples.iter().all(|v| *v == 0.0) {
++                out[..BINS].fill(f32::EPSILON.ln());
++                return;
++            }
++            w.copy_from_slice(samples);
+         } else {
+             for (j, v) in w.iter_mut().enumerate() {
+                 let mut s = start + j as isize;
 diff --git a/src/model.rs b/src/model.rs
 --- a/src/model.rs
 +++ b/src/model.rs
@@ -488,7 +517,7 @@ diff --git a/src/model.rs b/src/model.rs
 +        self.pcm.clear();
 +        self.pcm.extend_from_slice(audio);
 +        self.feats.resize(t * BINS, 0.0);
-+        let fb = Fbank::new();
++        let fb = Fbank::shared();
 +        for (i, row) in self.feats.chunks_exact_mut(BINS).enumerate().skip(ready) {
 +            fb.frame(audio, 0, i, row);
 +        }
@@ -518,10 +547,31 @@ diff --git a/src/model.rs b/src/model.rs
  }
 
  impl Embed {
+@@ -2420,7 +2479,7 @@
+         if t < 16 {
+             return None;
+         }
+-        let feats = Fbank::new().frames(audio, 0, t);
++        let feats = Fbank::shared().frames(audio, 0, t);
+         Some(self.encode_full(&feats, t, lang))
+     }
+
+@@ -2594,6 +2653,11 @@
+         2 * self.m.chunk + 13
+     }
+
++    pub(crate) fn chunk_due(&self, samples: usize) -> bool {
++        let ready = Fbank::num_ready(self.audio0 + self.audio.len() + samples);
++        ready >= self.chunks * 2 * self.m.chunk + self.window()
++    }
++
+     /// Feed 16 kHz audio; returns the tokens decoded from the chunks it completed.
+     pub fn accept(&mut self, x: &[f32]) -> Vec<Token> {
+         self.audio.extend_from_slice(x);
 diff --git a/src/session.rs b/src/session.rs
 --- a/src/session.rs
 +++ b/src/session.rs
-@@ -44,6 +44,17 @@
+@@ -44,6 +44,28 @@
  /// Silence after the audio of a full pass (the model writes the last word only once it has heard some).
  pub(crate) const TAIL: usize = 12800;
 
@@ -536,40 +586,63 @@ diff --git a/src/session.rs b/src/session.rs
 +    secs: f64,
 +}
 +
++struct PreparedSearch {
++    final_pass: bool,
++    until: i64,
++    from: i64,
++    len: usize,
++    first: usize,
++    tail: Vec<f32>,
++    tokens: Vec<Token>,
++    secs: f64,
++}
++
  pub struct Session<'m> {
      m: &'m Models,
      opt: Options,
-@@ -51,6 +62,8 @@
+@@ -51,6 +73,9 @@
      t_start: std::time::Instant,
      lang: usize, // its place among the model's languages
      stream: crate::model::Stream<'m>,
 +    front: crate::model::FrontCache,
 +    turn_score: Option<TurnScore>,
++    prepared: Option<PreparedSearch>,
      stoks: Vec<Token>,
      pending: Vec<f32>, // input not making a whole frame yet
      aud: Vec<f32>,     // kept audio, whole frames
-@@ -103,6 +116,8 @@
+@@ -103,6 +128,9 @@
              opt,
              lang,
              stream: m.asr.stream(lang),
 +            front: Default::default(),
 +            turn_score: None,
++            prepared: None,
              stoks: Vec::new(),
              pending: Vec::new(),
              aud: Vec::new(),
-@@ -363,7 +378,10 @@
+@@ -363,9 +391,19 @@
          // the search on this thread: other threads sleep through its small steps (fewer cycles, a few ms later);
          // in low_cpu mode, mid-sentence live refreshes use greedy (beam 1), while sentence-end / finish use opt.beam
          let beam = if self.opt.low_cpu && !final_pass { 1 } else { self.opt.beam };
 -        let tk = self.m.asr.full(&x, self.lang, beam, true, self.ctx_graph.as_ref());
-+        let tk = match self.front.encode(&self.m.asr, &x, self.lang) {
-+            Some((enc, te)) => self.m.asr.search(&enc, te, self.lang, beam, true, self.ctx_graph.as_ref()),
-+            None => Vec::new(),
++        // Account for the original compute time even on a cache hit.
++        let mut earlier = 0.0;
++        let tk = if let Some((tk, secs)) = self.take_search(a, &x, final_pass) {
++            earlier = secs;
++            tk
++        } else {
++            match self.front.encode(&self.m.asr, &x, self.lang) {
++                Some((enc, te)) => self.m.asr.search(&enc, te, self.lang, beam, true, self.ctx_graph.as_ref()),
++                None => Vec::new(),
++            }
 +        };
          let secs = match (t0, self.now()) {
-             (Some(a), Some(b)) => b - a,
+-            (Some(a), Some(b)) => b - a,
++            (Some(a), Some(b)) => earlier + (b - a),
              _ => x.len() as f64 / SR as f64 * self.opt.decode_rtf as f64,
-@@ -508,11 +526,58 @@
+         };
+         if !self.skip_stream && x.len() >= SR as usize {
+@@ -508,11 +546,121 @@
          let from = self.aud0.max(self.turn0).max(self.pos - eou_win);
          let mut turn = self.audio(from, self.pos).to_vec();
          turn.resize(turn.len() + (PAD - self.quiet.min(PAD)) as usize * FR as usize, 0.0);
@@ -600,7 +673,7 @@ diff --git a/src/session.rs b/src/session.rs
 +        // windows beyond num_ready can depend on the assumed silence.
 +        let first = Fbank::num_ready(x.len());
 +        x.resize((until - from) as usize, 0.0);
-+        let tail = Fbank::new().frames(&x, first, Fbank::num_frames(x.len()));
++        let tail = Fbank::shared().frames(&x, first, Fbank::num_frames(x.len()));
 +        let start = self.now();
 +        if let Some(score) = self.front.turn(&self.m.asr, &x, self.lang)
 +            .and_then(|(enc, te)| self.m.asr.head_on(&enc, te, self.lang).1)
@@ -610,12 +683,75 @@ diff --git a/src/session.rs b/src/session.rs
 +        }
 +    }
 +
++    // If the turn looks complete, prepare the next scheduled search in
++    // the pause. A preview may be due before the final. Neither is published
++    // here. The normal decision still needs the actual audio and VAD flags.
++    fn prepare_search(&mut self, frame: &[f32]) {
++        use crate::fbank::Fbank;
++        let Some(score) = &self.turn_score else { return };
++        // Skip slow devices and frames already carrying a preview.
++        if self.prepared.is_some() || self.skip_stream || !self.ev.is_empty()
++            || !(2..=9).contains(&self.quiet) || self.ctx_graph.is_some()
++            || score.score <= 0.5 || score.until <= self.pos || score.secs > 0.24
++        {
++            return;
++        }
++        let mut until = score.until;
++        let mut final_pass = true;
++        if self.full_dirty {
++            for q in self.quiet + 1..12 {
++                let at = self.pos + (q - self.quiet) * FR;
++                if (at - self.full_at) as f64 >= self.gap && (q >= PAUSE || at - self.full_at >= REFRESH * 2) {
++                    final_pass = false;
++                    until = at;
++                    break;
++                }
++            }
++            if until < self.pos + 2 * FR { return; }
++        }
++        if !frame.iter().all(|v| v.abs() <= 2e-5) { return; }
++        // Leave the worker free when a streaming chunk could publish
++        // a preview before this search would have normally started.
++        let ahead = (until - self.pos - FR).min(7 * FR);
++        if self.stream.chunk_due(ahead as usize) { return; }
++        let a = self.aud0.max(self.open0 - self.ctx_len) / FR;
++        if until - a * FR > 7 * SR { return; }
++        let (fr, v) = self.frames(a, self.pos / FR);
++        if !v.iter().any(|b| *b) { return; }
++        // Twelve frames of silence never reach compress()'s pause cutoff.
++        // While VAD stays off the prefix is fixed and the map only grows.
++        let (mut x, _) = compress(fr, v, a);
++        let first = Fbank::num_ready(x.len() - TAIL);
++        x.resize(x.len() + (until - self.pos) as usize, 0.0);
++        let tail = Fbank::shared().frames(&x, first, Fbank::num_frames(x.len() - TAIL) + 1);
++        let start = self.now();
++        let Some((enc, te)) = self.front.encode(&self.m.asr, &x, self.lang) else { return };
++        let beam = if final_pass { self.opt.beam } else { 1 };
++        let tokens = self.m.asr.search(&enc, te, self.lang, beam, true, None);
++        let secs = self.now().zip(start).map_or(0.0, |(b, a)| b - a);
++        self.prepared = Some(PreparedSearch { final_pass, until, from: a, len: x.len(), first, tail, tokens, secs });
++    }
++
++    fn take_search(&mut self, a: i64, x: &[f32], final_pass: bool) -> Option<(Vec<Token>, f64)> {
++        use crate::fbank::Fbank;
++        let pred = self.prepared.take()?;
++        if self.pos != pred.until || final_pass != pred.final_pass || self.ctx_graph.is_some()
++            || a != pred.from || x.len() != pred.len { return None; }
++        // All samples through the start of the predicted tail are fixed.
++        // Include windows crossing either edge, including the zero padding.
++        let tail = Fbank::shared().frames(x, pred.first, Fbank::num_frames(x.len() - TAIL) + 1);
++        if tail.len() != pred.tail.len() || tail.iter().zip(&pred.tail).any(|(x,y)| x.to_bits() != y.to_bits()) {
++            return None;
++        }
++        Some((pred.tokens, pred.secs))
++    }
++
 +    fn turn_probability(&mut self, from: i64) -> (Option<f32>, f64) {
 +        use crate::fbank::Fbank;
 +        if let Some(pred) = self.turn_score.take() {
 +            if from == pred.from && self.pos == pred.until {
 +                let x = self.audio(from, self.pos);
-+                let actual = Fbank::new().frames(x, pred.first, Fbank::num_frames(x.len()));
++                let actual = Fbank::shared().frames(x, pred.first, Fbank::num_frames(x.len()));
 +                if actual.len() == pred.tail.len() && actual.iter().zip(&pred.tail).all(|(a, b)| a.to_bits() == b.to_bits()) {
 +                    // Charge the work to the same refresh budget as a cache miss.
 +                    return (Some(pred.score), pred.secs);
@@ -629,15 +765,16 @@ diff --git a/src/session.rs b/src/session.rs
      }
 
      /// One 40 ms frame (the last one of the audio may be shorter; it is zero padded).
-@@ -550,6 +615,7 @@
+@@ -550,6 +698,8 @@
          // the re-decode hears the word's end (speech before that cancels it); a "no" is asked again at 0.48 s; or
          // after 3 s of silence anyway (without the head: 1.6 s)
          if voiced {
++            self.prepared = None;
 +            self.turn_score = None;
              self.spoke = true;
              self.eou = false;
              self.unfinished = false;
-@@ -575,11 +641,12 @@
+@@ -575,11 +725,12 @@
                  if !end {
                      let from = self.aud0.max(self.turn0).max(self.pos - eou_win);
                      let t0 = if self.opt.low_cpu { self.now() } else { None };
@@ -653,10 +790,19 @@ diff --git a/src/session.rs b/src/session.rs
                                  _ => x.len() as f64 / SR as f64 * self.opt.decode_rtf as f64,
                              };
                              self.gap += 3.0 * secs * SR as f64;
-@@ -618,5 +685,6 @@
+@@ -593,6 +744,7 @@
+                 if end {
+                     self.end_sentence();
+                 }
++                self.prepared = None;
+             } else if q == if head { 75 } else { 40 } {
+                 self.end_sentence();
+             }
+@@ -618,5 +770,7 @@
              self.redecode(false);
          }
          self.display();
 +        self.predict_turn(&f);
++        self.prepare_search(&f);
      }
  }

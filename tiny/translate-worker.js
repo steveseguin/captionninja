@@ -103,6 +103,8 @@ function translate(text, interim) {
 
 async function handle([command, from, to, paragraphs, id, interim], client) {
   const port = client.port;
+  const previous = client.preview;
+  client.preview = null;
   if (prediction && command === 'translate' && !interim && client.pair === currentPair &&
       baseCode(from) + '/' + baseCode(to) === currentPair && paragraphs[0] === prediction.text) {
     advancePrediction(true);
@@ -131,13 +133,17 @@ async function handle([command, from, to, paragraphs, id, interim], client) {
     if (interim && output.length === 1 && translator) {
       const text = paragraphs[0];
       const elapsed = performance.now() - start;
-      // Wait longer than a normal 640 ms TinyASR refresh. Only warm the
-      // exact final cache for short, stable sentences on fast devices.
-      if (elapsed < 120 && text.length <= 120 && /[^.][.!?。！？]$/.test(text) && !finals.has(text)) {
+      if (text.length > 120) return;
+      client.preview = text;
+      // After a small correction, start the interruptible beam earlier.
+      // Only a complete, exact text match can supply the final translation.
+      if (elapsed < 120 && /[^.][.!?。！？]$/.test(text) && !finals.has(text)) {
+        const stable = engine.threads === 1 && previous && text.length >= 14 &&
+          previous.startsWith(text.slice(0, Math.ceil(text.length * 0.7)));
         predictionTimer = setTimeout(() => {
           if (engine.threads === 1) return predict(text);
           try { translate(text, false); } catch (_) {} // The real final retries normally.
-        }, 720 - elapsed);
+        }, (stable ? 150 : 720) - elapsed);
       }
     }
   }
