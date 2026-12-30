@@ -6,6 +6,8 @@ For on-device speech recognition, add `&tinyasr` to the capture URL, for example
 
 For direct local translation, use `overlay.html?room=abc123&translate=ja&tprovider=tinytranslate`. The overlay uses the language sent by capture. Set `&fromlang=en` to preload an English source or supply a language for captions without one.
 
+[Look up language codes](https://caption.ninja/translation-guide#languages) for the 73 TinyASR speech languages and 82 TinyTranslate languages. Add `&dual=1` to the translated overlay to show the original text underneath.
+
 ## Features
 
 ### 1. Remote Translation Providers

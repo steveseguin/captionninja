@@ -3,20 +3,32 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Caption.Ninja Translation Guide - Setup & Configuration</title>
-    <meta name="description" content="Complete guide to setting up real-time translation in Caption.Ninja. Learn about Mozilla Bergamot (free local) vs Google Cloud Translation, supported languages, and configuration options." />
-    <meta name="keywords" content="caption ninja guide, translation setup, Mozilla Bergamot, Google Cloud Translation, live translation tutorial" />
+    <title>Caption Languages, Codes and OBS Setup | Caption.Ninja</title>
+    <meta name="description" content="Find all 73 TinyASR speech languages and 82 TinyTranslate languages, with URL codes and steps for showing live bilingual captions in OBS." />
     <meta name="author" content="Steve Seguin" />
     <meta name="robots" content="index, follow" />
     <link rel="canonical" href="https://caption.ninja/translation-guide" />
-    <meta property="og:title" content="Caption.Ninja Translation Guide" />
-    <meta property="og:description" content="Complete guide to setting up real-time translation in Caption.Ninja." />
+
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Caption.Ninja" />
     <meta property="og:url" content="https://caption.ninja/translation-guide" />
+    <meta property="og:title" content="Caption Languages, Codes and OBS Setup | Caption.Ninja" />
+    <meta property="og:description" content="Find all 73 TinyASR speech languages and 82 TinyTranslate languages, with URL codes and steps for showing live bilingual captions in OBS." />
+    <meta property="og:image" content="https://caption.ninja/images/live-captions.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Caption.Ninja live captions with a Spanish translation above the original English." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:creator" content="@steveseguin" />
+    <meta name="twitter:title" content="Caption Languages, Codes and OBS Setup | Caption.Ninja" />
+    <meta name="twitter:description" content="Find all 73 TinyASR speech languages and 82 TinyTranslate languages, with URL codes and steps for showing live bilingual captions in OBS." />
+    <meta name="twitter:image" content="https://caption.ninja/images/live-captions.png" />
+    <meta name="twitter:image:alt" content="Caption.Ninja live captions with a Spanish translation above the original English." />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="shortcut icon" href="favicon.svg" />
     <style>
         :root {
-            --primary-color: #2498Eb;
+            --primary-color: #106aa3;
             --secondary-color: #2c3e50;
             --background-color: #f5f5f5;
             --text-color: #333;
@@ -39,7 +51,7 @@
         h1 {
             color: var(--secondary-color);
             text-align: center;
-            margin-bottom: 40px;
+            margin: 0 0 16px;
         }
 
         h2 {
@@ -96,11 +108,38 @@
             overflow-x: auto;
         }
 
-        .language-list {
-            background: #e9e9e9;
-            padding: 15px;
-            border-radius: var(--border-radius);
-            margin: 15px 0;
+        .languages summary {
+            cursor: pointer;
+            font-weight: bold;
+            color: var(--secondary-color);
+        }
+
+        .languages ul {
+            columns: 14em;
+            column-gap: 2em;
+            padding: 0;
+            list-style: none;
+            margin-bottom: 0;
+        }
+
+        .languages li {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-top: 1px solid #e0e5e8;
+            break-inside: avoid;
+        }
+
+        .languages code {
+            line-height: 1.4;
+        }
+
+        @media (max-width: 600px) {
+            body { padding: 12px; }
+            h1 { font-size: 1.5em; }
+            h2 { margin-top: 24px; font-size: 1.25em; }
+            .nav-links, .method-card { padding: 12px; }
+            .nav-links a { margin: 4px 6px; }
         }
 
         .warning-box {
@@ -135,7 +174,7 @@
 
         .nav-links {
             text-align: center;
-            margin: 30px 0;
+            margin: 16px 0;
             padding: 20px;
             background: white;
             border-radius: var(--border-radius);
@@ -143,7 +182,8 @@
         }
 
         .nav-links a {
-            margin: 0 15px;
+            display: inline-block;
+            margin: 4px 12px;
             font-weight: bold;
         }
 
@@ -153,7 +193,7 @@
 
         .feature-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
             gap: 20px;
             margin: 20px 0;
         }
@@ -172,20 +212,133 @@
     </style>
 </head>
 <body>
-    <h1>🌐 Caption.Ninja Translation Guide</h1>
-    
-    <div class="nav-links">
-        <a href="/">Home</a>
-        <a href="/translate">Free Translation</a>
-        <a href="/translate_premium">Premium Translation</a>
-        <a href="https://github.com/steveseguin/captionninja">GitHub</a>
+    <h1>Caption.Ninja languages and live translation guide</h1>
+
+    <nav class="nav-links">
+        <a href="./">Start captioning</a>
+        <a href="./translate.html">Free translation</a>
+        <a href="#languages">Language codes</a>
+        <a href="#overlays">OBS overlays</a>
+        <a href="./translate_premium.html">Premium translation</a>
+    </nav>
+
+    <h2>How to translate live captions in OBS</h2>
+    <ol>
+        <li>Open <a href="./translate.html?tinyasr&amp;tprovider=tinytranslate&amp;lang=en-US&amp;translate=es">English to Spanish with TinyASR and TinyTranslate</a>. Allow microphone access.</li>
+        <li>Set <strong>From</strong> to your spoken language and <strong>To</strong> to the language your audience reads.</li>
+        <li>Wait for <strong>Listening</strong> and the translation model to load. Say a few words to check the translation.</li>
+        <li>Copy the overlay link into a <strong>Browser</strong> source in OBS Studio. Keep the translation tab open.</li>
+    </ol>
+    <p>TinyASR processes microphone audio on your device. TinyTranslate translates the text in your browser. The overlay still receives caption text through the room relay.</p>
+
+    <h2 id="languages">Supported languages and URL codes</h2>
+    <p>TinyASR recognizes speech in 73 languages. TinyTranslate can translate text from or into all 73 plus nine more. Select <strong>TinyTranslate</strong> under <strong>Translation</strong> to see its full language list.</p>
+    <details class="method-card languages">
+        <summary>73 languages for speech recognition and translation</summary>
+        <ul>
+            <li>Afrikaans <code>af</code></li>
+            <li>Albanian <code>sq</code></li>
+            <li>Amharic <code>am</code></li>
+            <li>Arabic <code>ar</code></li>
+            <li>Armenian <code>hy</code></li>
+            <li>Assamese <code>as</code></li>
+            <li>Azerbaijani <code>az</code></li>
+            <li>Bashkir <code>ba</code></li>
+            <li>Belarusian <code>be</code></li>
+            <li>Bengali (Bangla) <code>bn</code></li>
+            <li>Bosnian <code>bs</code></li>
+            <li>Bulgarian <code>bg</code></li>
+            <li>Burmese <code>my</code></li>
+            <li>Cantonese <code>yue</code></li>
+            <li>Chinese <code>zh</code></li>
+            <li>Croatian <code>hr</code></li>
+            <li>Czech <code>cs</code></li>
+            <li>Danish <code>da</code></li>
+            <li>Dutch <code>nl</code></li>
+            <li>English <code>en</code></li>
+            <li>Estonian <code>et</code></li>
+            <li>Finnish <code>fi</code></li>
+            <li>French <code>fr</code></li>
+            <li>Georgian <code>ka</code></li>
+            <li>German <code>de</code></li>
+            <li>Greek <code>el</code></li>
+            <li>Gujarati <code>gu</code></li>
+            <li>Hebrew <code>he</code></li>
+            <li>Hindi <code>hi</code></li>
+            <li>Hungarian <code>hu</code></li>
+            <li>Icelandic <code>is</code></li>
+            <li>Indonesian <code>id</code></li>
+            <li>Italian <code>it</code></li>
+            <li>Japanese <code>ja</code></li>
+            <li>Kannada <code>kn</code></li>
+            <li>Kazakh <code>kk</code></li>
+            <li>Khmer <code>km</code></li>
+            <li>Korean <code>ko</code></li>
+            <li>Kurdish <code>ku</code></li>
+            <li>Kyrgyz <code>ky</code></li>
+            <li>Lao <code>lo</code></li>
+            <li>Latvian <code>lv</code></li>
+            <li>Lithuanian <code>lt</code></li>
+            <li>Macedonian <code>mk</code></li>
+            <li>Malay <code>ms</code></li>
+            <li>Malayalam <code>ml</code></li>
+            <li>Marathi <code>mr</code></li>
+            <li>Mongolian <code>mn</code></li>
+            <li>Norwegian <code>no</code></li>
+            <li>Odia <code>or</code></li>
+            <li>Persian <code>fa</code></li>
+            <li>Polish <code>pl</code></li>
+            <li>Portuguese <code>pt</code></li>
+            <li>Punjabi <code>pa</code></li>
+            <li>Romanian <code>ro</code></li>
+            <li>Russian <code>ru</code></li>
+            <li>Serbian <code>sr</code></li>
+            <li>Sinhala <code>si</code></li>
+            <li>Slovak <code>sk</code></li>
+            <li>Slovenian <code>sl</code></li>
+            <li>Spanish <code>es</code></li>
+            <li>Swedish <code>sv</code></li>
+            <li>Tajik <code>tg</code></li>
+            <li>Tamil <code>ta</code></li>
+            <li>Tatar <code>tt</code></li>
+            <li>Telugu <code>te</code></li>
+            <li>Thai <code>th</code></li>
+            <li>Turkish <code>tr</code></li>
+            <li>Turkmen <code>tk</code></li>
+            <li>Ukrainian <code>uk</code></li>
+            <li>Urdu <code>ur</code></li>
+            <li>Uzbek <code>uz</code></li>
+            <li>Vietnamese <code>vi</code></li>
+        </ul>
+    </details>
+
+    <details class="method-card languages">
+        <summary>9 more languages for translation only</summary>
+        <ul>
+            <li>Catalan <code>ca</code></li>
+            <li>Filipino (Tagalog) <code>tl</code></li>
+            <li>Galician <code>gl</code></li>
+            <li>Javanese <code>jv</code></li>
+            <li>Maltese <code>mt</code></li>
+            <li>Nepali <code>ne</code></li>
+            <li>Pashto <code>ps</code></li>
+            <li>Somali <code>so</code></li>
+            <li>Welsh <code>cy</code></li>
+        </ul>
+    </details>
+
+    <p>For speech in one of the nine additional languages, choose <strong>Browser speech</strong> if your browser supports it. You can also <a href="./manual.html">type captions</a> and specify the source language on the overlay, for example <code>&amp;fromlang=cy</code> for Welsh.</p>
+
+    <h3>Show the original and translated captions together</h3>
+    <p>Use the <a href="./">main capture page</a> for the original captions. Put <code>lang</code> on the capture URL and <code>translate</code> on the overlay URL. Add <code>&amp;dual=1</code> to show the original below the translation. Use the same room ID in both links.</p>
+    <div class="example-box">
+        <strong>Speak English</strong><br>
+        index.html?room=yourRoomID&amp;tinyasr&amp;lang=en-US<br><br>
+        <strong>Show Spanish and English in OBS</strong><br>
+        overlay.html?room=yourRoomID&amp;tprovider=tinytranslate&amp;translate=es&amp;dual=1
     </div>
 
-    <div class="info-box">
-        Open the <a href="/translate">translation page</a>, choose a translator and select your spoken and target languages. Use the overlay link to display the translation.
-    </div>
-
-    <h2>Translation Methods Overview</h2>
+    <h2>Which translator should I use?</h2>
     
     <div style="overflow-x: auto;">
     <table class="comparison-table">
@@ -201,14 +354,14 @@
         <tbody>
             <tr>
                 <td><strong>Local Translation</strong><br>(Mozilla Bergamot)</td>
-                <td>17 languages</td>
+                <td><a href="#bergamot">18 input codes, 14 output codes</a></td>
                 <td>Free</td>
-                <td>None</td>
-                <td>Personal use, privacy-focused</td>
+                <td>Downloads the selected models</td>
+                <td>Default local translation</td>
             </tr>
             <tr>
                 <td><strong>TinyTranslate</strong></td>
-                <td>82 languages</td>
+                <td><a href="#languages">82 languages</a></td>
                 <td>Free</td>
                 <td>First pair downloads about 45 MiB</td>
                 <td>Direct local translation between languages</td>
@@ -224,7 +377,7 @@
     </table>
     </div>
 
-    <h2>Method 1: Direct Overlay Translation (Simplest)</h2>
+    <h2 id="overlays">Translate an existing caption overlay</h2>
     
     <div class="method-card">
         <h3>Free Local Translation</h3>
@@ -234,15 +387,10 @@
             overlay.html?room=yourRoomID&translate=es
         </div>
         
-        <h4>Bergamot languages</h4>
-        <div class="language-list">
-            <code>bg</code> (Bulgarian), <code>cs</code> (Czech), <code>nl</code> (Dutch), <code>en</code> (English), 
-            <code>et</code> (Estonian), <code>de</code> (German), <code>fr</code> (French), <code>is</code> (Icelandic), 
-            <code>it</code> (Italian), <code>nb</code> (Norwegian Bokmål), <code>nn</code> (Norwegian Nynorsk), 
-            <code>fa</code> (Persian), <code>pl</code> (Polish), <code>pt</code> (Portuguese), <code>ru</code> (Russian), 
-            <code>es</code> (Spanish), <code>uk</code> (Ukrainian)
-        </div>
-        
+        <h4 id="bergamot">Mozilla Bergamot languages</h4>
+        <p><strong>Input and output</strong> include Bulgarian (bg), Czech (cs), Dutch (nl), English (en), Estonian (et), French (fr), German (de), Italian (it), Persian (fa), Polish (pl), Portuguese (pt), Russian (ru), Spanish (es) and Ukrainian (uk).</p>
+        <p><strong>Input only</strong> includes Catalan (ca), Icelandic (is), Norwegian Bokmål (nb) and Norwegian Nynorsk (nn). For output in Catalan, Icelandic or Norwegian, choose TinyTranslate and use <code>ca</code>, <code>is</code> or <code>no</code>.</p>
+
         <p>For TinyTranslate, choose <strong>Local (TinyTranslate)</strong> in <strong>Customize Overlay</strong> or add <code>&amp;tprovider=tinytranslate</code>. This example translates German captions into Japanese.</p>
         <div class="example-box">
             overlay.html?room=yourRoomID&amp;fromlang=de&amp;translate=ja&amp;tprovider=tinytranslate
@@ -305,10 +453,10 @@
         </div>
     </div>
 
-    <h2>Method 2: Premium Translation Page</h2>
+    <h2>Translate with an API provider</h2>
     
     <div class="method-card">
-        <p>The <a href="/translate_premium">premium translation page</a> provides a full interface for speech recognition and translation.</p>
+        <p>The <a href="./translate_premium.html">premium translation page</a> provides a full interface for speech recognition and translation.</p>
         
         <h4>Features:</h4>
         <ul>
@@ -330,22 +478,9 @@
         </ol>
     </div>
 
-    <h2>Method 3: Free Translation Page</h2>
-    
-    <div class="method-card">
-        <p>Choose Mozilla Bergamot or TinyTranslate on the <a href="/translate">free translation page</a>. To keep microphone audio on your device too, select <strong>TinyASR (on device)</strong> under <strong>Speech</strong>. Wait for <strong>Listening</strong> before speaking. The translated captions still go through the room relay.</p>
-        
-        <h4>Features:</h4>
-        <ul>
-            <li>No API key required</li>
-            <li>Privacy-focused (translation happens locally)</li>
-            <li>Language packs download on demand and are cached in your browser for later use</li>
-        </ul>
-        
-        <div class="warning-box">
-            Keep the browser's site data to reuse downloaded packs. Bergamot can use two packs to translate through English. TinyTranslate shares a core model across language pairs.
-        </div>
-    </div>
+    <h2>Using downloaded models again</h2>
+    <p>Connect to the internet for the first download. English speech recognition needs about 34 MiB. The first TinyTranslate pair needs about 45 MiB. Keep site data in the same browser to reuse cached packs. Switching languages can download additional packs.</p>
+    <p>TinyTranslate shares a core model across language pairs. Bergamot can use two packs to translate through English. If your overlay handles translation, open it in OBS before the stream so it can download its own packs.</p>
 
     <h2>Advanced Features</h2>
 
@@ -429,8 +564,8 @@
         <ul>
             <li><code>fromlang=auto</code> or <code>autodetect</code> - Enable automatic language detection</li>
             <li>Requires a configured remote provider (Google/OpenAI-compatible/Anthropic)</li>
-            <li>The provider detects if the speaker is using French or English</li>
-            <li>French → translated to English; English → passed through</li>
+            <li>The provider detects the language of the caption text. Set the microphone language separately.</li>
+            <li>French captions are translated into English. English captions stay in English.</li>
         </ul>
         
         <div class="info-box">
@@ -438,22 +573,14 @@
         </div>
     </div>
 
-    <h2>Language Codes Reference</h2>
-    
-    <div class="info-box">
-        <p><strong>Full Language Code List:</strong> View all supported language codes at:</p>
-        <ul>
-            <li><a href="https://cloud.google.com/translate/docs/languages" target="_blank">Google Cloud Translation Languages</a> (100+ languages)</li>
-            <li><a href="https://en.wikipedia.org/wiki/List_of_ISO_639-1_codes" target="_blank">ISO 639-1 Language Codes</a></li>
-        </ul>
-    </div>
+    <p>For Google Cloud, check <a href="https://cloud.google.com/translate/docs/languages">Google's supported languages</a>. For local translation, use the <a href="#languages">TinyTranslate codes</a> or <a href="#bergamot">Bergamot codes</a>.</p>
 
     <h2>Common Use Cases</h2>
 
     <div class="method-card">
         <h3>Live Streaming with Multi-Language Support</h3>
         <ol>
-            <li>Set up your main caption source (e.g., <code>speechin.html</code>)</li>
+            <li>Open the <a href="./">capture page</a> and allow microphone access.</li>
             <li>Create multiple overlay URLs with different target languages</li>
             <li>Add each overlay as a separate browser source in OBS</li>
             <li>Position overlays for different regions or create scene variants</li>
@@ -475,36 +602,18 @@
     <div class="warning-box">
         <h4>Common Issues:</h4>
         <ul>
-            <li><strong>WASM Loading Error:</strong> Occurs when trying to load translation for same source/target language. Solution: Remove translation parameter or ensure source and target differ.</li>
+            <li>If a language is missing, check your speech and translation choices against the <a href="#languages">language lists</a>. Choose different languages for <strong>From</strong> and <strong>To</strong>.</li>
             <li><strong>API Key Invalid:</strong> Ensure your Google Cloud Translation API is enabled and key has proper permissions.</li>
-            <li><strong>No Translation Happening:</strong> Check browser console for errors. Verify language codes are correct.</li>
+            <li>If the overlay is blank, check that both links use the same room. If you see only the original captions, check the translation settings and wait for the model to load.</li>
             <li><strong>Rate Limiting:</strong> Google API has quotas. Consider caching or reducing update frequency.</li>
         </ul>
     </div>
 
-    <h2>Cost Considerations</h2>
-
-    <div class="method-card">
-        <h3>Google Cloud Translation Pricing</h3>
-        <ul>
-            <li>First 500,000 characters per month: Free</li>
-            <li>Beyond 500,000 characters: ~$20 per million characters</li>
-            <li>Prices vary by region and features used</li>
-        </ul>
-        
-        <div class="info-box">
-            <strong>Cost Optimization Tips:</strong>
-            <ul>
-                <li>Enable caching in overlay (automatic)</li>
-                <li>Avoid incremental updates for cost savings</li>
-                <li>Use context wisely (increases character count)</li>
-                <li>Consider local translation for supported languages</li>
-            </ul>
-        </div>
-    </div>
+    <h2>Translation costs</h2>
+    <p>TinyTranslate and Bergamot are free to use. For Google Cloud, check <a href="https://cloud.google.com/translate/pricing">current translation pricing</a>. Including previous captions for context or translating partial sentences can increase the amount of text billed.</p>
 
     <div class="nav-links">
-        <a href="/">Back to Home</a>
+        <a href="./">Back to Home</a>
         <a href="https://github.com/steveseguin/captionninja/issues">Report Issues</a>
         <a href="https://github.com/steveseguin/captionninja">Contribute</a>
     </div>

@@ -4,27 +4,27 @@
 	<meta name="viewport" content="width=device-width, initial-scale=1" />
 	<meta http-equiv="X-UA-Compatible" content="IE=edge" />
 
-	<!-- Primary Meta Tags -->
-	<title>CAPTION.Ninja - Free Real-Time Translation & Captions</title>
-	<meta name="title" content="CAPTION.Ninja - Free Real-Time Translation & Captions" />
-	<meta name="description" content="Translate live captions in your browser with Mozilla Bergamot or TinyTranslate. Select TinyASR for on-device speech recognition." />
-	<meta name="keywords" content="translation, real-time translation, live translation, captions, subtitles, multilingual, OBS, streaming, speech to text, Mozilla Bergamot" />
+	<title>Free Live Caption Translation in 82 Languages | Caption.Ninja</title>
+	<meta name="description" content="Translate live captions for OBS in your browser with TinyTranslate or Mozilla Bergamot. Choose TinyASR for on-device speech recognition in 73 languages." />
 	<meta name="author" content="Steve Seguin" />
 	<meta name="robots" content="index, follow" />
 	<link rel="canonical" href="https://caption.ninja/translate" />
 
-	<!-- Open Graph / Facebook -->
 	<meta property="og:type" content="website" />
+	<meta property="og:site_name" content="Caption.Ninja" />
 	<meta property="og:url" content="https://caption.ninja/translate" />
-	<meta property="og:title" content="CAPTION.Ninja - Free Real-Time Translation" />
-	<meta property="og:description" content="Free live caption translation in your browser with Mozilla Bergamot or TinyTranslate." />
-	<meta property="og:image" content="https://caption.ninja/favicon.svg" />
-
-	<!-- Twitter -->
-	<meta name="twitter:card" content="summary" />
-	<meta name="twitter:title" content="CAPTION.Ninja - Free Real-Time Translation" />
-	<meta name="twitter:description" content="Free real-time speech translation for live streams." />
+	<meta property="og:title" content="Free Live Caption Translation in 82 Languages | Caption.Ninja" />
+	<meta property="og:description" content="Translate live captions for OBS in your browser with TinyTranslate or Mozilla Bergamot. Choose TinyASR for on-device speech recognition in 73 languages." />
+	<meta property="og:image" content="https://caption.ninja/images/live-captions.png" />
+	<meta property="og:image:width" content="1200" />
+	<meta property="og:image:height" content="630" />
+	<meta property="og:image:alt" content="Caption.Ninja live captions with a Spanish translation above the original English." />
+	<meta name="twitter:card" content="summary_large_image" />
 	<meta name="twitter:creator" content="@steveseguin" />
+	<meta name="twitter:title" content="Free Live Caption Translation in 82 Languages | Caption.Ninja" />
+	<meta name="twitter:description" content="Translate live captions for OBS in your browser with TinyTranslate or Mozilla Bergamot. Choose TinyASR for on-device speech recognition in 73 languages." />
+	<meta name="twitter:image" content="https://caption.ninja/images/live-captions.png" />
+	<meta name="twitter:image:alt" content="Caption.Ninja live captions with a Spanish translation above the original English." />
 
 	<!-- Favicon -->
 	<link rel="icon" type="image/svg+xml" href="favicon.svg" />
@@ -58,7 +58,9 @@
 		  padding: 20px;
 		}
 
-		h3 {
+		h1 {
+		  font-size: 1.17em;
+		  margin: 1em 0;
 		  color: var(--secondary-color);
 		  border-bottom: 2px solid var(--primary-color);
 		  padding-bottom: 10px;
@@ -254,14 +256,15 @@
 </head>
 <body>
 	
-	<h3>This is a free-to-use captioning, transcription, and translation tool.</h3>
-	The overlay-friendly output of the text is mirrored here: 👉 <a id="shareLink" href="overlay.html" target='_blank'>*ERROR GENERATING LINK*</a>.
+	<h1>Free live caption translation</h1>
+	Set <strong>From</strong> to your spoken language and <strong>To</strong> to the language you want to display. Allow microphone access and start speaking.
 	<br /><br />
-	To use this app, accept the microphone permissions on page load and then just say something outloud.
+	Paste this link into an OBS Browser source 👉 <a id="shareLink" href="overlay.html" target="_blank">*ERROR GENERATING LINK*</a>
 	<br /><br />
-	Please note that this app uses your default microphone as the audio input source. You sometimes can change the default audio source via the browser's setting, but you can also change it at your system level by changing the default recording device. You can also change audio sources by using a Virtual Audio Cable, <a href='https://www.vb-audio.com/Cable/'> such as this one.</a> Using it, it becomes possible to select other sources, including microphones, speakers, and other applications.
-	<br /><br />
-	For more languages, try TinyTranslate or <a href='https://caption.ninja/translate_premium'>Google Cloud Translation</a>.
+	TinyTranslate supports 82 languages. TinyASR recognizes speech on your device in 73 languages.
+	<a href="./translation-guide.html#languages" target="_blank" rel="noopener">Check language support</a>
+	<br />
+	For other audio, set a <a href="https://www.vb-audio.com/Cable/" target="_blank" rel="noopener">virtual audio cable</a> as your default microphone. <a href="./translate_premium">Cloud translation options</a>
 	<br /><br />
 	<!-- &tinyasr selects on-device speech. &tprovider=tinytranslate selects direct local translation. -->
 	<label>Speech

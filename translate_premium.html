@@ -3,7 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Real-time Translation App</title>
+    <title>Live Caption Translation with Cloud APIs | Caption.Ninja</title>
+    <meta name="description" content="Translate live captions for OBS using Google Cloud, OpenAI-compatible APIs, Anthropic or Ollama. Choose a provider, set your languages and copy the overlay link.">
+    <link rel="canonical" href="https://caption.ninja/translate_premium">
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="shortcut icon" href="favicon.svg" />
     <style>
@@ -37,7 +39,8 @@
 				font-size: 20px;
 			}
 
-        h2 {
+        h1 {
+            font-size: 1.5em;
             color: var(--secondary-color);
             border-bottom: 2px solid var(--primary-color);
             padding-bottom: 10px;
@@ -270,11 +273,9 @@
 </head>
 <body>
     <div class="container">
-		<h2>Real-time Translation App - Premium Version</h2>
-		
-		<p>This app uses speech recognition to transcribe your voice and translate it in real-time.</p>
-		<p>Default translation uses Google Cloud Translation (API key optional). It also supports OpenAI-compatible and Anthropic endpoints via URL params <code>tprovider</code>, <code>turl</code>, <code>tmodel</code>, and <code>tkey</code>. <br /> <a href='./translate'>There is non-premium version for free of course also, but it's quite a bit more limited.</a> Check out more options and details on <a href='https://github.com/steveseguin/captionninja'>GitHub</a>.</p>
-		<p>To use this app, accept microphone permissions on page load and start speaking. Then enable Translation Output. The overlay link mirrors translated output.</p>
+		<h1>Live caption translation with your provider</h1>
+		<p>Choose Google Cloud (the default), an OpenAI-compatible service, Anthropic or Ollama. Allow microphone access, enable Translation Output and copy the overlay link into OBS.</p>
+		<p>For free on-device translation in 82 languages, <a href="./translate?tprovider=tinytranslate">open TinyTranslate</a>. See the <a href="./translation-guide.html">translation guide</a> for provider settings and <a href="https://github.com/steveseguin/captionninja">GitHub</a> for URL options.</p>
 			<div class="api-key-container">
 				<label for="providerSelect">Provider:</label>
 				<select id="providerSelect">

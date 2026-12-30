@@ -1,17 +1,18 @@
 # CAPTION.Ninja
 
-A free-to-use captioning, transcription, and real-time translation tool for live streams, presentations, and more.
+Add free live captions to OBS Studio, vMix or a presentation from your browser. No account or installation required.
 
-Demo video: https://www.youtube.com/watch?v=v7172QO8z6c
+[Start captioning](https://caption.ninja/) · [Translate live captions](https://caption.ninja/translate) · [Watch the demo](https://www.youtube.com/watch?v=v7172QO8z6c) · [Screenshot](https://user-images.githubusercontent.com/2575698/169529892-8764c5df-354c-4fad-85e5-c8ecfec4cc95.png)
 
-![image](https://user-images.githubusercontent.com/2575698/169529892-8764c5df-354c-4fad-85e5-c8ecfec4cc95.png)
+TinyASR recognizes speech on your device in **73 languages**. TinyTranslate translates captions between **82 languages** without an API key. [Check your language and code](#language-support).
+
+<a href="https://caption.ninja/"><img src="images/live-captions.png" width="560" alt="Caption.Ninja showing a Spanish translation above the original English caption"></a>
 
 ## Quick Start Guide
 
-1. Open https://caption.ninja in Chrome, Edge, or Firefox 160+ on desktop
-2. Accept microphone permissions when prompted
-3. Start speaking - your words will be transcribed automatically
-4. Access the overlay URL (provided on the page) to display captions in OBS or other streaming software
+1. Open [Caption.Ninja](https://caption.ninja/) and allow microphone access.
+2. Speak a few words and check the captions.
+3. In OBS Studio, add a **Browser** source and paste the overlay URL from Caption.Ninja. Keep the capture tab open.
 
 For on-device speech recognition, [open TinyASR](https://caption.ninja/?tinyasr) or select **TinyASR (on device)** in the toolbar after the first caption. Choose the spoken language and wait for **Listening**. The first use downloads a speech pack and voice detector from GitHub (about 34 MiB for English). Audio stays in the browser. Caption text still goes to the room relay.
 
@@ -87,11 +88,12 @@ CAPTION.Ninja offers multiple ways to translate content:
 
 ### Method 1: Dedicated Translation Page
 
-On the [translation page](https://caption.ninja/translate), choose **Speech**, **Translation**, **From** and **To**. Use the overlay link on that page to show translated captions.
+On the [translation page](https://caption.ninja/translate), set **From** to the language you speak and **To** to the language your audience reads. Copy the overlay link into OBS. Keep this tab open while you speak.
 
-[TinyTranslate](https://caption.ninja/translate?tprovider=tinytranslate) translates directly between 82 languages. It downloads about 45 MiB from GitHub for the first pair and reuses the shared model when you switch languages. Choose **TinyASR (on device)** for local microphone input in 73 languages. The browser caches both models when site storage is available.
+- **Mozilla Bergamot** is the default. Some languages translate through English. [Check Bergamot's input and output languages](https://caption.ninja/translation-guide#bergamot).
+- **TinyTranslate** translates directly between 82 languages. Choose **TinyASR (on device)** under **Speech** to transcribe locally too. [Try English speech to Spanish captions](https://caption.ninja/translate?tinyasr&tprovider=tinytranslate&lang=en-US&translate=es).
 
-Mozilla Bergamot is the default. It supports Bulgarian (bg), Catalan (ca, input only), Czech (cs), Dutch (nl), English (en), Estonian (et), German (de), French (fr), Icelandic (is), Italian (it), Norwegian Bokmål (nb), Norwegian Nynorsk (nn), Persian (fa), Polish (pl), Portuguese (pt), Russian (ru), Spanish (es) and Ukrainian (uk).
+TinyTranslate downloads about 45 MiB from GitHub for the first pair and reuses the core model when you switch languages. Keep site data to reuse cached speech and translation packs. The browser runs the models locally. Sending captions to an overlay still uses the room relay.
 
 ### Method 2: Multiple Language Outputs from Single Source
 
@@ -111,21 +113,14 @@ German Overlay: https://caption.ninja/overlay?room=abc123&translate=de
 Japanese Overlay: https://caption.ninja/overlay?room=abc123&translate=ja&tprovider=tinytranslate
 ```
 
-Benefits of this approach:
-- Single transcription source with multiple translation outputs
-- No need to run multiple browser tabs for different languages
-- Lower resource usage on the broadcasting computer
-- Viewers select their preferred language by accessing the appropriate URL
-- Translation processing happens in the viewer's browser
-
-Note: The translation quality using this method relies on the viewer's browser capabilities and may vary compared to the dedicated translation page.
+Each viewer can open the link for their language. With a local translator, that viewer's browser downloads the packs and translates the captions.
 
 ### Method 2.5: Show Translation + Transcript in One Overlay
 
 Prefer one browser source that shows both languages? Add `&dual=1` (or `&view=dual`) to any translated overlay URL. The translated line renders first and the original transcript appears beneath it in a compact style, so the overlay stays roughly the same height.
 
 ```
-https://caption.ninja/overlay?room=abc123&translate=ja&googlekey=YOUR_API_KEY&dual=1
+https://caption.ninja/overlay?room=abc123&translate=ja&tprovider=tinytranslate&dual=1
 ```
 
 `&clear`, `&showtime`, `&maxlines`, and other history flags still apply to the combined block, and TTS continues speaking the translated text while the original is just displayed.
@@ -171,7 +166,7 @@ https://caption.ninja/overlay?room=abc123&translate=ja&tprovider=openai&tmodel=Y
 | `contextsize=N` | Number of previous messages for context (default: 2) | `&contextsize=5` |
 | `forcelocal=1` | Force Mozilla translation even with API key | `&forcelocal=1` |
 
-For a comprehensive guide to all translation features, visit: https://caption.ninja/translation-guide.html
+See the [translation guide](https://caption.ninja/translation-guide) for setup and [language codes](#language-support).
 
 ## TTS Integration
 
@@ -196,9 +191,64 @@ Security note: API keys in URLs are visible to anyone with the link. Prefer loca
 
 ## Language Support
 
-Default language is `&lang=en-US`. Change the language by adding a language code parameter.
+The main capture page starts in US English. Set the spoken language with `&lang=fr-FR` on the capture link. To show Japanese captions, add `&translate=ja&tprovider=tinytranslate` to the overlay link. [See the setup guide](https://caption.ninja/translation-guide#languages).
 
-Supported language codes: https://cloud.google.com/speech-to-text/docs/languages
+<details>
+<summary>73 languages for both TinyASR speech recognition and TinyTranslate translation</summary>
+
+| A-Z | Language and URL code |
+| --- | --- |
+| A | Afrikaans `af`, Albanian `sq`, Amharic `am`, Arabic `ar`, Armenian `hy`, Assamese `as`, Azerbaijani `az` |
+| B | Bashkir `ba`, Belarusian `be`, Bengali (Bangla) `bn`, Bosnian `bs`, Bulgarian `bg`, Burmese `my` |
+| C | Cantonese `yue`, Chinese `zh`, Croatian `hr`, Czech `cs` |
+| D | Danish `da`, Dutch `nl` |
+| E | English `en`, Estonian `et` |
+| F | Finnish `fi`, French `fr` |
+| G | Georgian `ka`, German `de`, Greek `el`, Gujarati `gu` |
+| H | Hebrew `he`, Hindi `hi`, Hungarian `hu` |
+| I | Icelandic `is`, Indonesian `id`, Italian `it` |
+| J | Japanese `ja` |
+| K | Kannada `kn`, Kazakh `kk`, Khmer `km`, Korean `ko`, Kurdish `ku`, Kyrgyz `ky` |
+| L | Lao `lo`, Latvian `lv`, Lithuanian `lt` |
+| M | Macedonian `mk`, Malay `ms`, Malayalam `ml`, Marathi `mr`, Mongolian `mn` |
+| N | Norwegian `no` |
+| O | Odia `or` |
+| P | Persian `fa`, Polish `pl`, Portuguese `pt`, Punjabi `pa` |
+| R | Romanian `ro`, Russian `ru` |
+| S | Serbian `sr`, Sinhala `si`, Slovak `sk`, Slovenian `sl`, Spanish `es`, Swedish `sv` |
+| T | Tajik `tg`, Tamil `ta`, Tatar `tt`, Telugu `te`, Thai `th`, Turkish `tr`, Turkmen `tk` |
+| U | Ukrainian `uk`, Urdu `ur`, Uzbek `uz` |
+| V | Vietnamese `vi` |
+
+</details>
+
+<details>
+<summary>9 more languages for TinyTranslate only</summary>
+
+| A-Z | Language and URL code |
+| --- | --- |
+| C | Catalan `ca` |
+| F | Filipino (Tagalog) `tl` |
+| G | Galician `gl` |
+| J | Javanese `jv` |
+| M | Maltese `mt` |
+| N | Nepali `ne` |
+| P | Pashto `ps` |
+| S | Somali `so` |
+| W | Welsh `cy` |
+
+</details>
+
+For the nine extra languages, choose **Browser speech** if your browser supports the language. You can also [type captions](https://caption.ninja/manual) and specify the source language on the overlay. For Welsh, add `&fromlang=cy`.
+
+<details>
+<summary>Mozilla Bergamot input and output languages</summary>
+
+Bergamot translates both ways for Bulgarian `bg`, Czech `cs`, Dutch `nl`, English `en`, Estonian `et`, French `fr`, German `de`, Italian `it`, Persian `fa`, Polish `pl`, Portuguese `pt`, Russian `ru`, Spanish `es` and Ukrainian `uk`.
+
+Catalan `ca`, Icelandic `is`, Norwegian Bokmål `nb` and Norwegian Nynorsk `nn` are input only. Use TinyTranslate for output in Catalan `ca`, Icelandic `is` or Norwegian `no`.
+
+</details>
 
 ## Manual Text Entry Mode
 
@@ -448,7 +498,7 @@ Examples:
 
 The main capture page (`index.html`) includes a **"Customize Overlay"** button that opens a modal dialog for building overlay URLs without manually editing query parameters. Options include:
 
-- Translation language, dual-overlay mode, and provider selection (`Auto`, `Local`, `Google`, `OpenAI-compatible`, `Anthropic`, `Ollama`)
+- Translation language, dual-overlay mode and provider (Auto, Bergamot, TinyTranslate, Google Cloud, OpenAI-compatible, Anthropic or Ollama)
 - Provider-specific translation fields (API key, optional endpoint URL, optional model)
 - Display options (maxlines, showtime, clear)
 - Interim text handling settings
@@ -472,9 +522,8 @@ Alternatively, use the "Download transcription" button that appears during sessi
 
 ## Capture Pages
 
-- `index.html`: Simple, minimal capture experience. Uses your browser's default microphone and built-in speech recognition (Chrome, Edge, or Firefox 160+ on desktop). Downloads SRT and streams to overlay.
-  - Non-visual change: SRT export now computes correct start/end times (fixes duplicate timestamps).
-- `capture-pro.html`: A newer enhanced Capture UI page with better usability and exports. Same local recognition under the hood, plus:
+- [Standard capture](https://caption.ninja/) uses browser speech recognition or TinyASR. Stream captions to an overlay and download the transcript as SRT.
+- [Capture Pro](https://caption.ninja/capture-pro) uses browser speech recognition and adds export and editing options.
   - Pause-based segmentation (configurable threshold) for cleaner SRT cues
   - Smarter line wrapping for SRT/WebVTT
   - One-click downloads: SRT, WebVTT, Plain Text
@@ -507,7 +556,7 @@ The main browser-recognition page can still use a browser vendor's cloud service
 Optional translation/TTS providers are separate choices; running a private relay
 does not make those cloud providers local.
 
-The Mozilla-powered translation component can be deployed from https://github.com/mozilla/translate if you want the free translation component.
+Keep `tiny/`, `thirdparty/tiny/`, `thirdparty/bergamot/` and `models/` alongside the HTML files when hosting the site over HTTPS. TinyASR and TinyTranslate fetch language packs from GitHub on first use.
 
 ## Need Support?
 
@@ -535,10 +584,8 @@ That said, things change, and problems occur, so you accept any risks to using t
 
 ## License
 
-Fonts are provided with their own license; apache 2.0 I believe, but confirm yourself.
-
-The free translation component is powered by Mozilla Translate; https://github.com/mozilla/translate - MPL 2.0 - Mozilla
-
-
+- [Cousine font license](fonts/LICENSE.txt)
+- [Mozilla Bergamot and translation model notices](thirdparty/translation-NOTICE.txt)
+- [TinyASR, TinyTranslate and Silero VAD notices](thirdparty/tiny/NOTICE.txt) and [Apache 2.0 license](thirdparty/tiny/LICENSE)
 
 As per CAPTION.NInja, to keep in spirit of what Mozilla has created, the code here contributed as part of this CAPTION.Ninja project is also made available as MPL 2.0.
