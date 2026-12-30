@@ -143,6 +143,17 @@
 			padding: 10px;
 			margin-top: 10px;
 		}
+		#interm:has(.small-text-container) {
+			max-height: calc(100vh - 10px - var(--welcome-controls, 0px));
+			overflow-y: auto;
+			overflow-wrap: anywhere;
+		}
+		.streamerbot-mode #captionFeed:has(~ .control-buttons #speechEngine:not([hidden])) {
+			--welcome-controls: 105px;
+		}
+		.lang-toggle-container:not(.hidden) ~ #captionFeed #interm:has(.small-text-container) {
+			max-height: calc(100vh - 70px - var(--welcome-controls, 0px));
+		}
 		.toggle-button {
 		  background-color: var(--primary-color);
 		  color: white;
@@ -174,7 +185,44 @@
 		  display: flex;
 		  justify-content: flex-start;
 		  gap: 10px;
+		  flex-wrap: wrap;
 		}
+
+		#captionFeed { display: contents; }
+		/* Let the controls wrap without covering older caption lines. */
+		body:not(.streamerbot-mode):has(#speechEngine:not([hidden])) #captionFeed {
+		  display: flex;
+		  flex-direction: column-reverse;
+		  flex: 1;
+		  overflow: hidden;
+		  overflow-wrap: anywhere;
+		}
+		body:not(.streamerbot-mode) .control-buttons:has(#speechEngine:not([hidden])) {
+		  position: static;
+		  align-self: center;
+		  flex: none;
+		  width: calc(100vw - 20px);
+		  margin: 10px 0;
+		}
+		body:not(.streamerbot-mode) .lang-toggle-container:not(.hidden) ~ .control-buttons:has(#speechEngine:not([hidden])) {
+		  margin-top: 68px;
+		}
+
+		.control-buttons select {
+		  min-width: 0;
+		  padding-inline: 12px;
+		}
+		.control-buttons select:disabled { cursor: default; }
+		.control-buttons option { color: #18212b; background: white; }
+		#speechStatus {
+		  align-self: center;
+		  font: 14px sans-serif;
+		  color: var(--secondary-color);
+		  background: white;
+		  padding: 4px;
+		  border-radius: var(--border-radius);
+		}
+		#speechStatus:empty { display: none; }
 
 		.control-button {
 		  background-color: var(--primary-color);
@@ -327,6 +375,11 @@
 		  border-radius: 4px;
 		  cursor: pointer;
 		}
+		/* Keep the speech selector reachable when recognition fails at startup. */
+		body:not(.streamerbot-mode):has(#interm .small-text-container):has(#speechEngine:not([hidden])) .error-banner {
+		  top: auto;
+		  bottom: 0;
+		}
 		
 		@media (max-width: 768px) {
 		  .small-text-container {
@@ -378,6 +431,13 @@
 
 		  .small-text-container font {
 			font-size: 50% !important;
+		  }
+		}
+
+		@media (max-width: 380px) {
+		  body:not(.streamerbot-mode) .control-buttons select {
+			font-size: 12px;
+			padding-inline: 4px;
 		  }
 		}
 
@@ -572,6 +632,9 @@
 			.modal-row {
 				flex-wrap: wrap;
 			}
+			.modal-help {
+				margin-left: 0;
+			}
 			.modal-row label {
 				min-width: 100%;
 				margin-bottom: 4px;
@@ -582,6 +645,7 @@
 <body>
 	<div id="errorBanner" class="error-banner">
 	  <span id="errorMessage"></span>
+	  <button id="tryTinyASR" hidden>Try TinyASR</button>
 	  <button id="dismissError">Dismiss</button>
 	</div>
 
@@ -594,6 +658,7 @@
 	  <span class="lang-toggle-shortcut">Ctrl+L</span>
 	</div>
 
+	<div id="captionFeed">
 	<div id="interm" class="output">
 	<font style='font-size:60%;line-height: 1.4em;'><span>Welcome to CAPTION.Ninja - A Free Captioning Tool</span></font>
 	
@@ -617,11 +682,11 @@
 		<strong>🌐 Translation Options:</strong>
 		<ul>
 			<li><a href='./translation-guide.html'>📖 Complete Translation Guide</a> - All translation methods explained</li>
-			<li><a href='./translate'>Free Translation</a> - 17 languages, no API key required</li>
+			<li><a href='./translate'>Free Translation</a> - Bergamot or TinyTranslate, no API key required</li>
 			<li><a href='./capture-local.html'>Self-hosted transcription</a> - Use your own Caption Local server</li>
 			<li><a href='./translate_premium'>Premium Translation</a> - 100+ languages with Google Cloud API</li>
 			<li>Quick overlay translation: Add <code>&translate=es</code> (or other <a href="https://cloud.google.com/translate/docs/languages" target="_blank">language code</a>) to any overlay URL</li>
-			<li>Supported free languages: bg, cs, nl, en, et, de, fr, is, it, nb, nn, fa, pl, pt, ru, es, uk</li>
+			<li>For 82 languages, add <code>&tprovider=tinytranslate</code> to the translated overlay URL.</li>
 		</ul>
 
 		<strong>🔬🛠️ Advanced Features:</strong>
@@ -644,6 +709,16 @@
 	</div>
 	
 	<div id="output" class="output"></div>
+	</div>
+	<!-- &tinyasr runs speech recognition locally using the &lang language pack. -->
+	<div class="control-buttons">
+		<select id="speechEngine" class="control-button" aria-label="Speech recognition" hidden>
+			<option value="browser">Browser speech</option>
+			<option value="tinyasr">TinyASR (on device)</option>
+		</select>
+		<select id="speechLanguage" class="control-button" aria-label="Spoken language" hidden></select>
+		<span id="speechStatus" role="status"></span>
+	</div>
 	<!-- &streamerbot[=PORT] or &api=KEY enables remote mic control and starts paused. -->
 	<div id="streamerbotControl" hidden>
 		<p><strong>Remote microphone control</strong> · <a href="https://github.com/steveseguin/captionninja/blob/master/push-to-talk.md" target="_blank">Setup guide</a></p>
@@ -660,7 +735,7 @@
 	<script src="security-utils.js"></script>
 	<script src="tts-integration.js"></script>
 	<script src="ws-publisher.js"></script>
-	<script src="text-rules.js"></script>
+	<script src="text-rules.js?ver=36"></script>
 	<script src="streamerbot-control.js"></script>
 	<script>
 	
@@ -698,13 +773,13 @@
 		};
 		try{
 			localStorage.setItem(cname, JSON.stringify(item));
-		}catch(e){errorlog(e);}
+		}catch(e){console.warn('Could not save the transcript.', e);}
 	}
 	function getStorage(cname) {
 		try {
 			var itemStr = localStorage.getItem(cname);
 		} catch(e){
-			errorlog(e);
+			console.warn('Could not read the saved transcript.', e);
 			return;
 		}
 		if (!itemStr) {
@@ -719,6 +794,20 @@
 		return item.value;
 	}
 	const captureControlParams = new URLSearchParams(window.location.search);
+	const browserSpeech = window.webkitSpeechRecognition || window.SpeechRecognition;
+	let tinyASR = captureControlParams.has('tinyasr') || !browserSpeech;
+	const speechEngine = document.getElementById('speechEngine');
+	const speechStatus = document.getElementById('speechStatus');
+	const speechLanguage = document.getElementById('speechLanguage');
+	const tryTinyASR = document.getElementById('tryTinyASR');
+	let speechFailures = 0;
+	let drainingSpeech = false;
+	let finishBrowserInterim;
+	speechEngine.value = tinyASR ? 'tinyasr' : 'browser';
+	speechEngine.hidden = !tinyASR;
+	speechEngine.disabled = !browserSpeech;
+	speechEngine.onchange = () => changeSpeechEngine(speechEngine.value === 'tinyasr');
+	tryTinyASR.onclick = () => changeSpeechEngine(true);
 	const streamerbotEnabled = captureControlParams.has('streamerbot');
 	const apiKey = captureControlParams.get('api') || '';
 	const remoteCaptureEnabled = streamerbotEnabled || !!apiKey;
@@ -773,7 +862,7 @@
 		toggleButton.textContent = 'Resume Transcription';
 		toggleButton.classList.add('paused');
 	  } else {
-		recognition.start();
+		if (!tinyASR || !recognition.stopping) recognition.start();
 		toggleButton.textContent = 'Pause Transcription';
 		toggleButton.classList.remove('paused');
 	  }
@@ -885,27 +974,6 @@
 		}
 
 		return text;
-	}
-
-	// Option 4: Extract complete sentences for auto-split
-	function extractCompleteSentences(text) {
-		// Pattern: sentences ending with . ? ! followed by space
-		const sentenceEndPattern = /([^.!?]*[.!?]+)\s+/g;
-		const matches = [];
-		let lastIndex = 0;
-		let match;
-
-		while ((match = sentenceEndPattern.exec(text)) !== null) {
-			matches.push(match[1].trim());
-			lastIndex = match.index + match[0].length;
-		}
-
-		const remaining = text.slice(lastIndex).trim();
-
-		return {
-			complete: matches,      // Array of complete sentences
-			remaining: remaining    // Incomplete sentence at the end
-		};
 	}
 
 	// Option 1: Force finalization of pending interim text
@@ -1062,6 +1130,7 @@
 				
 				// Switch to next language in the list
 				function switchLanguage() {
+					if (langToggleBtn.disabled) return;
 					currentLangIndex = (currentLangIndex + 1) % toggleLanguages.length;
 					myLang = toggleLanguages[currentLangIndex];
 					updateURL("lang=" + myLang, true);
@@ -1128,8 +1197,6 @@ var timestamp_start = null
 var timestamp_stop = null
 var timestamp_intern  = null;
 var logcounter=0;
-// Track previous cue's end time in ms (relative to session start)
-var lastStopMs = 0;
 // Maintain structured cues so we can post-trim to avoid overlaps
 var srtCues = []; // {startMs, endMs, text}
 // minimum duration for a cue (override with &minCueMs=###)
@@ -1149,53 +1216,45 @@ function formatSrtTime(ms) {
   return pad(hh,2) + ':' + pad(mm,2) + ':' + pad(ss,2) + ',' + pad(ms3,3);
 }
 
-function rebuildSrtFile() {
-  var out = "";
-  // Create a shallow copy to adjust on render, ensuring non-overlap & min durations
-  for (var i = 0; i < srtCues.length; i++) {
+var lastCueOffset = 0;
+function rebuildSrtFile(append) {
+  // Only the previous cue can change when its successor arrives.
+  var first = append ? Math.max(0, srtCues.length - 2) : 0;
+  var out = first ? srtFile.slice(0, lastCueOffset) : "";
+  for (var i = first; i < srtCues.length; i++) {
+    if (i === srtCues.length - 1) lastCueOffset = out.length;
     var c = srtCues[i];
-    var start = Math.max(0, c.startMs|0);
-    var end = Math.max(start, c.endMs|0);
-    var nextStart = (i+1 < srtCues.length) ? Math.max(0, srtCues[i+1].startMs|0) : null;
-
-    // Enforce minimum duration when possible
-    var desiredEnd = Math.max(end, start + MIN_CUE_MS);
-    if (nextStart !== null && desiredEnd > nextStart) {
-      end = nextStart; // don't overlap next
-    } else {
-      end = desiredEnd;
-    }
-
     out += (i+1) + "\n";
-    out += formatSrtTime(start) + " --> " + formatSrtTime(end) + "\n";
+    out += formatSrtTime(c.startMs) + " --> " + formatSrtTime(c.endMs) + "\n";
     out += ">> " + c.text + "\n\n";
   }
   srtFile = out;
 }
 	var counter=0;
 	var url = document.URL.substr(0,document.URL.lastIndexOf('/'));
-	var oldSaves = Object.keys(localStorage);
-	if (oldSaves.length){
-		for (var i =0;i<oldSaves.length;i++){
-			if (oldSaves.length - 1== i){
-				if (oldSaves[i].startsWith("transcription_"+roomID+"_")){
-					try {
-						var button = document.createElement("button");
-						button.onclick = function(){
-							var srtFile = getStorage(this.dataset.key);
-							download(this.dataset.key+".srt", srtFile);
-							localStorage.removeItem(this.dataset.key);
-						};
-						button.dataset.key = oldSaves[i];
-						button.innerHTML = "Download previous saved transcription";
-						document.body.prepend(button);
-					}catch(e){console.error(e);}
-				}
-			} else if (oldSaves[i].startsWith("transcription_"+roomID+"_")){
-				localStorage.removeItem(i);
-			}
+	// Storage key order is unrelated to session time. Do not replay old cues to the room.
+	function offerPreviousTranscript() {
+		const prefix = 'transcription_' + roomID + '_';
+		let keys;
+		try { keys = Object.keys(localStorage); } catch (_) { return; }
+		const saves = keys.filter(key => key.startsWith(prefix) && /^\d+$/.test(key.slice(prefix.length)));
+		saves.sort((a, b) => Number(b.slice(prefix.length)) - Number(a.slice(prefix.length)));
+		for (const key of saves) {
+			let saved;
+			try { saved = getStorage(key); } catch (_) { continue; }
+			if (typeof saved !== 'string' || !saved.trim()) continue;
+			const button = document.createElement('button');
+			button.textContent = 'Download previous saved transcription';
+			button.onclick = function() {
+				download(key + '.srt', saved);
+				localStorage.removeItem(key);
+				button.remove();
+			};
+			document.body.prepend(button);
+			break;
 		}
 	}
+	offerPreviousTranscript();
 	const overlayShareLink = url+"/overlay?ver=33&room="+encodeURIComponent(roomID);
 	document.getElementById("shareLink").href = overlayShareLink;
 	document.getElementById("shareLink").textContent = overlayShareLink;
@@ -1286,11 +1345,18 @@ function rebuildSrtFile() {
 	  const banner = document.getElementById('errorBanner');
 	  const messageEl = document.getElementById('errorMessage');
 	  messageEl.textContent = message;
+	  tryTinyASR.hidden = true;
 	  banner.style.display = 'block';
 	  
 	  document.getElementById('dismissError').onclick = function() {
+		tryTinyASR.hidden = true;
 		banner.style.display = 'none';
 	  };
+	}
+	function offerTinyASR() {
+		speechEngine.hidden = false;
+		showErrorBanner('Browser speech recognition keeps stopping.');
+		tryTinyASR.hidden = false;
 	}
 		
 	var ends = 0;
@@ -1300,17 +1366,110 @@ function rebuildSrtFile() {
 	var idle = null;
 	var silenceTimer = null;      // Option 1: timer for auto-finalization
 	var pendingInterim = "";      // Option 1: current interim text to finalize
-	setup();
-	var startd = false;
-	function setup() {
-	  if (remoteCaptureEnabled && (isPaused || recognitionBusy)) return;
-	  const SpeechRecognition = window.webkitSpeechRecognition || window.SpeechRecognition;
-	  if (SpeechRecognition) {
+	let TinyRecognition;
+	function showSpeechControls(languages) {
+		speechLanguage.hidden = !tinyASR || toggleLanguages.length >= 2;
+		if (!speechLanguage.hidden) {
+			const code = languages.baseCode(myLang);
+			if (!speechLanguage.options.length) {
+				const options = languages.speechCodes.map(lang => new Option(languages.languageName(lang), lang));
+				options.sort((a, b) => a.text.localeCompare(b.text));
+				speechLanguage.append(...options);
+				if (!languages.speechCodes.includes(code)) speechLanguage.add(new Option(myLang, code));
+			}
+			speechLanguage.value = code;
+		}
+		if (tinyASR && !remoteCaptureEnabled && toggleButton.classList.contains('hidden')) {
+			document.querySelector('.control-buttons').appendChild(toggleButton);
+			toggleButton.classList.remove('hidden');
+		}
+	}
+	speechLanguage.onchange = function() {
+		myLang = this.value;
+		updateURL('lang=' + myLang, true);
 		if (recognition) {
+			recognition.lang = myLang;
+			recognition.stop();
+		}
+	};
+
+	async function changeSpeechEngine(useTiny) {
+		if (speechEngine.disabled || useTiny === tinyASR) return;
+		const langToggle = document.getElementById('langToggleBtn');
+		speechEngine.disabled = tryTinyASR.disabled = speechLanguage.disabled = langToggle.disabled = true;
+		speechStatus.textContent = useTiny ? 'Loading TinyASR...' : 'Switching...';
+		try {
+			const [speech, languages] = await Promise.all([import('./tiny/recognition.js'), import('./tiny/languages.js')]);
+			TinyRecognition = speech.TinyRecognition;
+			const next = useTiny ? new TinyRecognition() : new browserSpeech();
+			if (useTiny) await next.prepare(myLang);
+
+			// Only stop after the new engine is ready. Keep the room, cue clock and IDs.
+			drainingSpeech = true;
+			if (!remoteCaptureEnabled) toggleButton.disabled = true;
+			clearTimeout(silenceTimer);
+			await speech.stopForSwitch(recognition);
+			clearTimeout(silenceTimer);
+			if (!tinyASR && pendingInterim) finishBrowserInterim(true);
+			if (pendingInterim) document.getElementById('interm').textContent = '';
+			pendingInterim = '';
+			timestamp_intern = null;
+			recognitionBusy = false;
+			ends = speechFailures = 0;
+			tinyASR = useTiny;
+			urlParams = speech.updateSpeechURL(tinyASR);
+			showSpeechControls(languages);
+			updateSpeechOptions();
+			tryTinyASR.hidden = true;
+			document.getElementById('errorBanner').style.display = 'none';
+			speechStatus.textContent = '';
+			setup(next);
+		} catch (error) {
+			speechStatus.textContent = '';
+			showErrorBanner('Could not switch speech engines. ' + error.message);
+		} finally {
+			drainingSpeech = false;
+			speechEngine.value = tinyASR ? 'tinyasr' : 'browser';
+			speechEngine.disabled = tryTinyASR.disabled = speechLanguage.disabled = langToggle.disabled = false;
+			if (!remoteCaptureEnabled) toggleButton.disabled = false;
+		}
+	}
+
+	if (tinyASR) {
+		speechEngine.disabled = true;
+		Promise.all([import('./tiny/recognition.js'), import('./tiny/languages.js')]).then(([speech, languages]) => {
+			TinyRecognition = speech.TinyRecognition;
+			showSpeechControls(languages);
+			setup();
+		}).catch(() => showErrorBanner('Could not load TinyASR. Reload the page to retry.'))
+		  .finally(() => { speechEngine.disabled = !browserSpeech; });
+	} else {
+		setup();
+	}
+	var startd = false;
+	function setup(next) {
+	  if (!next && (drainingSpeech || (remoteCaptureEnabled && (isPaused || recognitionBusy)))) return;
+	  if (!next && tinyASR && (!TinyRecognition || isPaused)) return;
+	  const SpeechRecognition = tinyASR ? TinyRecognition : browserSpeech;
+	  if (SpeechRecognition) {
+		if (!next && tinyASR && recognition) {
+		  recognitionBusy = true;
+		  recognition.start();
+		  return;
+		}
+		if (!next && recognition) {
 		  recognition.onend = null;
 		  recognition.abort();
 		}
-		recognition = new SpeechRecognition();
+		try {
+		  recognition = next || new SpeechRecognition();
+		} catch (error) {
+		  speechEngine.hidden = false;
+		  if (remoteCaptureEnabled) setControlledListening(false);
+		  showErrorBanner('Could not start speech recognition.');
+		  return;
+		}
+		if (tinyASR) recognition.onstatus = text => { speechStatus.textContent = text; };
 		if (myLang) {
 		  recognition.lang = myLang;
 		}
@@ -1320,31 +1479,55 @@ function rebuildSrtFile() {
 		// A timeout can publish an interim before Chrome confirms the same result.
 		let pendingIndex = -1;
 		let timedFinal = null;
-		function finishTimedInterim() {
+		let splitState = {};
+		function finishTimedInterim(ending = false) {
 		  if (!pendingInterim) return;
 		  const text = pendingInterim;
 		  forceFinalization();
 		  if (pendingIndex !== -1) {
 		    timedFinal = { index: pendingIndex, text };
-		    saveTranscriptCue(text, true);
 		  }
+		  if (ending || pendingIndex !== -1) saveTranscriptCue(text, true);
 		}
+		finishBrowserInterim = finishTimedInterim;
 
+		let audioStart;
 		recognition.onstart = function() {
+		  this.ended = false;
+		  splitState = {};
+		  if (tinyASR) {
+		    audioStart = Date.now();
+		    if (timestamp_start === null) timestamp_start = audioStart;
+		    if (document.getElementById('errorMessage').textContent.startsWith('TinyASR:')) {
+		      document.getElementById('errorBanner').style.display = 'none';
+		    }
+		  }
 		  timedFinal = null;
 		  console.log("started transcription");
-		  setTimeout(function() {
-			ends = 0;
+		  setTimeout(() => {
+			if (this === recognition) ends = 0;
 		  }, 2000);
 		};
 		
 		recognition.onerror = function(event) {
-		  if (remoteCaptureEnabled && this !== recognition) return;
+		  if (this !== recognition || drainingSpeech) return;
 		  console.log(event);
 		  if (remoteCaptureEnabled && event.error !== 'no-speech') {
 			setControlledListening(false);
 		  }
-		  if (event.error === 'network') {
+		  if (tinyASR) {
+		    if (!remoteCaptureEnabled) {
+		      isPaused = true;
+		      toggleButton.textContent = 'Resume Transcription';
+		      toggleButton.classList.add('paused');
+		    }
+		    showErrorBanner('TinyASR: ' + event.message);
+		    return;
+		  }
+		  if (event.error !== 'no-speech' && event.error !== 'aborted') speechEngine.hidden = false;
+		  if (['network', 'service-not-allowed', 'language-not-supported'].includes(event.error) && ++speechFailures >= 2) {
+			offerTinyASR();
+		  } else if (event.error === 'network') {
 			handleNetworkError();
 		  }
 		};
@@ -1352,53 +1535,52 @@ function rebuildSrtFile() {
 		
 		recognition.onend = function(e) {
 		  if (this !== recognition) return;
+		  this.ended = true;
+		  if (tinyASR) {
+		    recognitionBusy = false;
+		    if (pendingInterim) document.getElementById("interm").textContent = "";
+		    pendingInterim = "";
+		    if (!isPaused) setup();
+		    return;
+		  }
 		  if (silenceTimer) {
 		    clearTimeout(silenceTimer);
 		    finishTimedInterim();
 		  }
 		  if (remoteCaptureEnabled) {
 			recognitionBusy = false;
-			forceFinalization();
-			if (!isPaused) setTimeout(setup, 100);
+			finishTimedInterim(true);
+			if (!isPaused) setTimeout(() => { if (this === recognition) setup(); }, 100);
 			return;
 		  }
 		  if (isPaused) return;
 		  console.log(e);
 		  console.log("Stopped transcription");
 		  
-			  if (startd) {
-				let currentInterim = document.getElementById("interm").innerText.trim();
-				if (currentInterim) {
-				  counter += 1;
-				  const direction = detectTextDirection(currentInterim);
-				  document.getElementById("output").innerHTML += `<span id='final_${counter}' dir='${direction}'>${escapeHTML(currentInterim)}</span><br />`;
-				  document.getElementById("interm").innerHTML = "";
-			  
-			  try {
-				if (label) {
-				  publishCaption({"msg":true, "final":currentInterim, "id":counter, "label":label, "ln": myLang});
-				} else {
-				  publishCaption({"msg":true, "final":currentInterim, "id":counter, "ln": myLang});
-				}
-			  } catch(e) {
-				console.error(e);
-			  }
-			}
-		  }
-		  
+		  // The service may end on a preview. Consume it once so switching
+		  // engines after a failed restart cannot publish it a second time.
+		  if (startd && pendingInterim) finishTimedInterim(true);
+
 		  if (e.type === "end") {
 			ends += 1;
 		  }
 		  if (ends > 3) {
-			alert("WARNING: Cannot enable transcription service\n\nThe service will fail completely if more than one transcription session is currently active on your computer.\n\nPlease close other Caption.Ninja tabs or other transcription services and then wait a few minutes before retrying.\n\nIt might also fail if your browser does not offer a transcription service; use the official Chrome browser instead if unsure.");
+			offerTinyASR();
 		  }
 		  
-		  setTimeout(setup, 100);
+		  setTimeout(() => { if (this === recognition && !isPaused) setup(); }, 100);
 		};
 
 		recognition.onresult = function(event) {
-		  if (remoteCaptureEnabled && (this !== recognition || !recognitionBusy)) return;
+		  if (this !== recognition || (remoteCaptureEnabled && !recognitionBusy)) return;
 		  if(typeof(event.results) == 'undefined') return;
+		  if (event.results.length) {
+			speechFailures = 0;
+			if (!tryTinyASR.hidden) {
+				tryTinyASR.hidden = true;
+				document.getElementById('errorBanner').style.display = 'none';
+			}
+		  }
 		  if (remoteCaptureEnabled && isPaused) {
 			let hasFinal = false;
 			for (let i = event.resultIndex; i < event.results.length; ++i) {
@@ -1414,16 +1596,21 @@ function rebuildSrtFile() {
 			setTimeout(() => warningElement.remove(), 300);
 		  }
 		  
-		  let interim_transcript = '';
+		  const split = autoSplit && !tinyASR && window.CaptionTextRules && CaptionTextRules.splitSpeechResults
+		    ? CaptionTextRules.splitSpeechResults(event, sanitize, splitState, true) : null;
+		  let interim_transcript = split ? split.remaining : '';
 		  let new_final_transcript = '';
-		  
-		  for(let i = event.resultIndex; i < event.results.length; ++i) {
-		    const transcript = sanitize(event.results[i][0].transcript);
+		  const resultLang = tinyASR ? event.lang : myLang;
+
+		  for (let i = event.resultIndex; i < event.results.length; ++i) {
+		    if (split && !event.results[i].isFinal) break;
+		    const transcript = split ? split.finals[i - event.resultIndex] : sanitize(event.results[i][0].transcript);
 		    if (timedFinal && timedFinal.index === i) {
 		      const alreadyPublished = timedFinal.text === transcript;
 		      if (!alreadyPublished || event.results[i].isFinal) timedFinal = null;
 		      if (alreadyPublished) continue;
 		    }
+		    if (split && !transcript) continue;
 		    const direction = detectTextDirection(transcript);
 		    
 		    if(event.results[i].isFinal) {
@@ -1435,13 +1622,16 @@ function rebuildSrtFile() {
 				      pendingInterim = "";
 
 				      new_final_transcript += ' ' + transcript;
-				      document.getElementById("output").innerHTML += `<span id='final_${counter}' dir='${direction}'>${escapeHTML(transcript)}</span><br />`;
+				      const line = `<span id='final_${counter}' dir='${direction}'>${escapeHTML(transcript)}</span><br />`;
+				      const output = document.getElementById("output");
+				      if (tinyASR) output.insertAdjacentHTML("beforeend", line);
+				      else output.innerHTML += line;
 				      document.getElementById("interm").innerHTML = "";
 			      try {
 			        if (label) {
-			          publishCaption({"msg":true, "final":transcript, "id":counter, "label":label, "ln": myLang});
+			          publishCaption({"msg":true, "final":transcript, "id":counter, "label":label, "ln": resultLang});
 			        } else {
-		          publishCaption({"msg":true, "final":transcript, "id":counter, "ln": myLang});
+		          publishCaption({"msg":true, "final":transcript, "id":counter, "ln": resultLang});
 		        }
 		        // Optional: speak final results locally if TTS is enabled
 		        if (window.CAPTION_TTS && typeof window.CAPTION_TTS.speak === 'function') {
@@ -1457,36 +1647,30 @@ function rebuildSrtFile() {
 		    }
 		  }
 		  
-  if (interim_transcript.trim()) {
-    // Mark the start of this segment on first interim token
-    if (timestamp_intern === null) { timestamp_intern = Date.now(); }
+		  if (timestamp_start === null) timestamp_start = Date.now();
+		  final_transcript = new_final_transcript.trim();
+		  if (final_transcript) {
+		    startd = true;
+		    saveTranscriptCue(final_transcript, tinyASR || !!split, tinyASR ? event : null);
+		  }
 
-    let textToProcess = interim_transcript.trim();
-
-    // Option 4: Auto-split on sentence boundaries
-    if (autoSplit) {
-      const { complete, remaining } = extractCompleteSentences(textToProcess);
-
-      // Send each complete sentence as final
-		      for (const sentence of complete) {
-		        const dir = detectTextDirection(sentence);
-		        document.getElementById("output").innerHTML += `<span id='final_${counter}' dir='${dir}'>${escapeHTML(sentence)}</span><br />`;
-	        try {
-	          var msgObj = {"msg":true, "final": sentence, "id":counter, "ln": myLang};
-	          if (label) msgObj.label = label;
-	          publishCaption(msgObj);
-        } catch(e) {
-          console.error(e);
-        }
-        counter += 1;
-      }
-
-      // Only keep remaining incomplete text as interim
-      textToProcess = remaining;
-    }
-
-    // Option 2: Apply word/character truncation
-    textToProcess = truncateInterim(textToProcess);
+		  if (split) {
+		    clearTimeout(silenceTimer);
+		    silenceTimer = null;
+		    pendingInterim = '';
+		    document.getElementById("interm").textContent = '';
+		    if (remoteCaptureEnabled && isPaused) return;
+		    for (const sentence of split.complete) {
+		      pendingInterim = sentence;
+		      forceFinalization();
+		      startd = true;
+		      saveTranscriptCue(sentence, true);
+		    }
+		    if (timedFinal && timedFinal.index === splitState.index && timedFinal.text === interim_transcript) return;
+		  }
+		  if (interim_transcript.trim()) {
+		    if (timestamp_intern === null) timestamp_intern = Date.now();
+		    const textToProcess = truncateInterim(interim_transcript.trim());
 
 	    if (textToProcess) {
 	      // Option 1: Store for potential auto-finalization and reset timer
@@ -1497,16 +1681,19 @@ function rebuildSrtFile() {
 	      }
 	      // Only a single, unabridged preview can stand in for a recognition result.
 	      const index = event.results.length - 1;
-	      const singleInterim = index === event.resultIndex || event.results[index - 1].isFinal;
+	      const singleInterim = split ? index === splitState.index :
+	        index === event.resultIndex || event.results[index - 1].isFinal;
 	      pendingIndex = singleInterim && textToProcess === interim_transcript.trim() ? index : -1;
 	      const delay = autoFinalMs || (pendingIndex === 0 ? firstResultTimeoutMs : 0);
-	      if (delay > 0) silenceTimer = setTimeout(finishTimedInterim, delay);
+	      // TinyASR revises a whole sentence before committing it. Publishing
+	      // a preview early would repeat that sentence when the commit arrives.
+	      if (!tinyASR && !drainingSpeech && delay > 0) silenceTimer = setTimeout(finishTimedInterim, delay);
 
 	      const direction = detectTextDirection(textToProcess);
 	      document.getElementById("interm").innerHTML = `<span dir='${direction}'>${escapeHTML(textToProcess)}</span><br />`;
 
       try {
-        var msgObj = {"msg":true, "interm":textToProcess, "id":counter, "ln": myLang};
+        var msgObj = {"msg":true, "interm":textToProcess, "id":counter, "ln": resultLang};
         if (label) msgObj.label = label;
         publishCaption(msgObj);
 
@@ -1526,63 +1713,38 @@ function rebuildSrtFile() {
 	      }
 	    }
 	  }
-		  
-		  final_transcript = new_final_transcript.trim();
-		  
-      // Initialize session start once; do not set per-cue start here
-      if (timestamp_start === null) {
-        timestamp_start = Date.now();
-      }
-		  
-		  if (final_transcript) {
-		    console.log("FINAL:", final_transcript);
-		    startd = true;
-		    saveTranscriptCue(final_transcript);
-		  }
 		};
 
-		function saveTranscriptCue(text, alreadySpoken = false) {
+		function saveTranscriptCue(text, alreadySpoken = false, timing = null) {
 		    try {
       // Compute start and end times for this cue
       // End time is now relative to session start
       var endMs = Date.now() - timestamp_start;
+      const prev = srtCues[srtCues.length - 1];
       // Start time is when the first interim of this segment arrived; if we didn't
       // get any interim (edge case), fall back to previous cue's end
       var startMs;
-      if (timestamp_intern === null) {
-        // Prefer last cue's end if we have trimmed it; fallback to lastStopMs
-        if (srtCues.length > 0) {
-          startMs = srtCues[srtCues.length - 1].endMs;
-        } else {
-          startMs = lastStopMs;
-        }
+      if (timing) {
+        // TinyASR supplies word times relative to this microphone session.
+        startMs = audioStart - timestamp_start + timing.startMs;
+        endMs = audioStart - timestamp_start + timing.endMs;
+      } else if (timestamp_intern === null) {
+        startMs = prev ? Math.min(prev.endMs, endMs) : 0;
       } else {
         startMs = timestamp_intern - timestamp_start;
       }
 
-      // Enforce minimum cue duration unless it would overlap the next cue
-      if ((endMs - startMs) < MIN_CUE_MS) {
-        endMs = startMs + MIN_CUE_MS;
-      }
-
-      // If this cue starts before/at the previous cue's end, trim the previous cue
-      // and try to keep at least MIN_CUE_MS when there is room.
-      if (srtCues.length > 0) {
-        var prev = srtCues[srtCues.length - 1];
-        var maxEndAllowed = startMs; // cannot exceed new cue's start
-        var minEndDesired = prev.startMs + MIN_CUE_MS; // prefer this if space allows
-        // First, ensure previous meets minimum if possible; then clamp to avoid overlap
-        prev.endMs = Math.min(maxEndAllowed, Math.max(prev.endMs, minEndDesired));
-        // Never allow end before start (can happen if maxEndAllowed < start+min)
-        if (prev.endMs < prev.startMs) prev.endMs = prev.startMs;
-      }
+      // Several finals can arrive in one millisecond. Keep them in order
+      // and trim any padding as soon as the next speech segment starts.
+      startMs = Math.max(startMs, prev ? prev.startMs + 1 : 0);
+      if (prev) prev.endMs = Math.min(prev.endMs, startMs);
+      endMs = Math.max(endMs, startMs + Math.max(1, MIN_CUE_MS));
 
       // Add this cue
       srtCues.push({ startMs: startMs, endMs: endMs, text: text });
-      rebuildSrtFile();
+      rebuildSrtFile(tinyASR);
 
       // Prepare for the next segment
-      lastStopMs = endMs;
       timestamp_intern = null;
 		      setStorage("transcription_"+roomID+"_"+timestamp_start, srtFile, 1);
 		      if (!alreadySpoken && window.CAPTION_TTS && typeof window.CAPTION_TTS.speak === 'function') {
@@ -1590,10 +1752,10 @@ function rebuildSrtFile() {
 		      }
 
       if (srtCues.length === 1) {
-        // UI setup code remains unchanged
+        speechEngine.hidden = false;
         var button = document.createElement("button");
         button.onclick = function() {
-          // Rebuild just before download to guarantee latest min/trim rules
+          // Include any timing adjustments made since the last cue.
           try { rebuildSrtFile(); } catch (e) { console.warn(e); }
           download("transcription_"+roomID+"_"+timestamp_start+".srt", srtFile);
         };
@@ -1612,11 +1774,6 @@ function rebuildSrtFile() {
 		        shareButton.className = "control-button";
 		
 		        var controlContainer = document.querySelector('.control-buttons');
-		        if (!controlContainer) {
-		          controlContainer = document.createElement("div");
-		          controlContainer.className = "control-buttons";
-		          document.body.appendChild(controlContainer);
-		        }
 		        // Customize Overlay button
 		        var customizeButton = document.createElement("button");
 		        customizeButton.onclick = function() {
@@ -1629,7 +1786,8 @@ function rebuildSrtFile() {
 		        controlContainer.appendChild(shareButton);
 		        controlContainer.appendChild(customizeButton);
 		        toggleButton.classList.remove("hidden");
-		        if (!remoteCaptureEnabled) document.querySelector('.control-buttons').appendChild(toggleButton);
+		        if (!remoteCaptureEnabled) controlContainer.appendChild(toggleButton);
+		        controlContainer.append(speechEngine, speechLanguage, speechStatus);
 		      }
 		    } catch(e) {
 		      console.error(e);
@@ -1637,17 +1795,14 @@ function rebuildSrtFile() {
 		}
 
 		if (!isPaused) {
-		  if (remoteCaptureEnabled) {
-			try {
-				recognitionBusy = true;
-				recognition.start();
-			} catch (error) {
-				recognitionBusy = false;
-				setControlledListening(false);
-				showErrorBanner('Could not start speech recognition. Check microphone permission and use Chrome, Edge, or Firefox 160+ on desktop.');
-			}
-		  } else {
+		  try {
+			if (remoteCaptureEnabled) recognitionBusy = true;
 			recognition.start();
+		  } catch (error) {
+			speechEngine.hidden = false;
+			recognitionBusy = false;
+			if (remoteCaptureEnabled) setControlledListening(false);
+			showErrorBanner('Could not start speech recognition. Check microphone permission and use Chrome, Edge, or Firefox 160+ on desktop.');
 		  }
 		}
 	  } else if (remoteCaptureEnabled) {
@@ -1747,6 +1902,7 @@ function rebuildSrtFile() {
 	}
 	
 	window.addEventListener('online', function() {
+	  if (tinyASR) return;
 	  document.getElementById('errorBanner').style.display = 'none';
 	  // Only restart recognition if it's not paused
 	  if (!isPaused) {
@@ -1793,7 +1949,7 @@ function rebuildSrtFile() {
 							<option value="uk">Ukrainian</option>
 						</select>
 						</div>
-						<div class="modal-help">Free local translation via Mozilla Bergamot (17 languages)</div>
+						<div class="modal-help" id="modalLanguageHelp">Free local translation via Mozilla Bergamot (17 languages)</div>
 					</div>
 					<div class="modal-group">
 						<div class="modal-row">
@@ -1801,6 +1957,7 @@ function rebuildSrtFile() {
 							<select id="modalTranslateProvider">
 								<option value="auto">Auto (recommended)</option>
 								<option value="local">Local (Bergamot)</option>
+								<option value="tinytranslate">Local (TinyTranslate)</option>
 								<option value="google">Google Cloud</option>
 								<option value="openai">OpenAI-compatible</option>
 								<option value="anthropic">Anthropic</option>
@@ -1938,6 +2095,11 @@ function rebuildSrtFile() {
 
 	<script>
 	// Customize Overlay Modal Functions
+	function updateSpeechOptions() {
+		document.getElementById('modalAutofinal').closest('.modal-group').hidden = tinyASR;
+		document.getElementById('modalAutosplit').closest('.modal-group').hidden = tinyASR;
+	}
+	updateSpeechOptions();
 	function openCustomizeModal() {
 		document.getElementById('customizeModal').classList.add('open');
 		updateModalUrlPreview();
@@ -1963,7 +2125,7 @@ function rebuildSrtFile() {
 			let showKey = true;
 			let showAdvanced = false;
 
-			if (provider === 'local') {
+			if (provider === 'local' || provider === 'tinytranslate') {
 				showKey = false;
 			} else if (provider === 'google') {
 				keyLabel.textContent = 'Google API Key:';
@@ -2023,6 +2185,8 @@ function rebuildSrtFile() {
 			if (translate) {
 				if (provider === 'local') {
 					params.push('forcelocal=1');
+				} else if (provider === 'tinytranslate') {
+					params.push('tprovider=tinytranslate', 'fromlang=' + encodeURIComponent(myLang));
 				} else if (provider === 'google') {
 					params.push('tprovider=google');
 					if (googleKey) params.push('googlekey=' + encodeURIComponent(googleKey));
@@ -2085,6 +2249,29 @@ function rebuildSrtFile() {
 			setTimeout(() => btn.textContent = 'Copy Overlay URL', 2000);
 		});
 	}
+
+		const targetSelect = document.getElementById('modalTranslate');
+		const originalTargets = Array.from(targetSelect.options);
+		const languageHelp = document.getElementById('modalLanguageHelp');
+		const originalHelp = languageHelp.textContent;
+		document.getElementById('modalTranslateProvider').addEventListener('change', async function() {
+			const selected = targetSelect.value;
+			if (this.value === 'tinytranslate') {
+				const languages = await import('./tiny/languages.js');
+				if (this.value !== 'tinytranslate') return;
+				const options = languages.translationCodes.map(code => new Option(languages.languageName(code), code));
+				options.sort((a, b) => a.text.localeCompare(b.text));
+				targetSelect.replaceChildren(originalTargets[0], ...options);
+				targetSelect.value = languages.baseCode(selected);
+				languageHelp.textContent = 'TinyTranslate downloads about 45 MiB for the first language pair.';
+			} else {
+				targetSelect.replaceChildren(...originalTargets);
+				targetSelect.value = selected;
+				languageHelp.textContent = originalHelp;
+			}
+			if (!targetSelect.value) targetSelect.selectedIndex = 0;
+			updateModalUrlPreview();
+		});
 
 		// Add event listeners for live URL preview
 		document.querySelectorAll('#customizeModal input, #customizeModal select').forEach(el => {

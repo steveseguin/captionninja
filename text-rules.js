@@ -445,7 +445,68 @@
     };
   }
 
+  // Browser recognizers revise the same open results until they become final.
+  // Only consume sentences already sent from those slots, never a later repeat.
+  function splitSpeechResults(event, sanitize, state, enabled) {
+    const results = event.results;
+    let i = event.resultIndex;
+    while (i && !results[i - 1].isFinal) i--;
+    let sent = state.index === i ? state.prefix : '';
+    const finals = [];
+    const complete = [];
+    function startsWith(text, prefix) {
+      return text === prefix || (text.startsWith(prefix) && /\s/.test(text[prefix.length]));
+    }
+    function unsent(text) {
+      if (!sent) return text;
+      if (startsWith(text, sent)) return text.slice(sent.length).trimStart();
+      // A later sentence changed. Keep the earlier, unchanged sentences
+      // committed and let the browser publish the correction.
+      let end = 0;
+      for (let j = 0; j < sent.length && sent[j] === text[j]; j++) {
+        if (/[.!?]/.test(text[j]) && /\s/.test(text[j + 1])) end = j + 1;
+      }
+      return text.slice(end).trimStart();
+    }
+    // The browser may confirm part of a previously split sentence at a time.
+    for (; i < results.length && results[i].isFinal; i++) {
+      let text = sanitize(results[i][0].transcript);
+      if (text && sent && startsWith(sent, text)) {
+        sent = sent.slice(text.length).trimStart();
+        text = '';
+      } else if (text && sent) {
+        text = unsent(text);
+        sent = '';
+      }
+      finals.push(text);
+    }
+    state.index = i;
+    let preview = '';
+    for (; i < results.length; i++) {
+      preview += ' ' + sanitize(results[i][0].transcript);
+    }
+    preview = preview.trim();
+    if (preview && sent && startsWith(sent, preview)) {
+      // Some services briefly retract part of an interim before restoring it.
+      state.prefix = sent;
+      return { finals, complete, remaining: '' };
+    }
+    const tail = unsent(preview);
+    let offset = 0;
+    if (enabled) {
+      const boundary = /[.!?]+\s+/g;
+      while (boundary.exec(tail)) {
+        complete.push(tail.slice(offset, boundary.lastIndex).trim());
+        offset = boundary.lastIndex;
+      }
+    }
+    const remaining = tail.slice(offset);
+    state.prefix = preview.slice(0, preview.length - remaining.length).trimEnd();
+    return { finals, complete, remaining };
+  }
+
   w.CaptionTextRules = {
+    splitSpeechResults: splitSpeechResults,
     parseRulesFromUrlParams: parseRulesFromUrlParams,
     createEngine: createEngine,
     decodeRulesParam: decodeRulesParam,

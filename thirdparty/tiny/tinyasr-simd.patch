@@ -1,0 +1,23 @@
+diff --git a/src/kernels.rs b/src/kernels.rs
+--- a/src/kernels.rs
++++ b/src/kernels.rs
+@@ -1838,7 +1838,19 @@
+             // Same integer sums with two instruction sequences. Time equal
+             // halves of real blocks during warmup, then keep the faster one.
+             std::thread_local! {
++                // Early WebKit SIMD builds expose the dot instruction but can
++                // return incorrect lane sums. Test it once with nonconstant inputs.
++                static DOT_OK: bool = {
++                    use core::arch::wasm32::*;
++                    let a = core::hint::black_box(i16x8(3, -4, 5, 2, -6, -8, 11, 7));
++                    let b = core::hint::black_box(i16x8(-1, 2, 3, 4, 5, -6, -7, 8));
++                    let v = i32x4_dot_i16x8(a, b);
++                    i32x4_all_true(i32x4_eq(v, i32x4(-11, 23, 18, -21)))
++                };
+                 static TRIAL: core::cell::Cell<(u32, f64, f64)> = const { core::cell::Cell::new((0, 0.0, 0.0)) };
++            }
++            if !DOT_OK.with(|ok| *ok) {
++                return self.block_kernel::<false>(path, act, p0, p1, m, jp0, jp1, bias, out, r0, c0, stride);
+             }
+             let (count, mul, dot) = TRIAL.get();
+             // Ignore early compilation time. Use a margin before switching

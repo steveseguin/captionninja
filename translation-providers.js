@@ -629,7 +629,7 @@
   }
 
   function canUseRemoteProvider(config) {
-    return !config.forceLocal && config.provider !== 'local';
+    return !config.forceLocal && config.provider !== 'local' && config.provider !== 'tinytranslate';
   }
 
   global.CaptionTranslationProviders = {

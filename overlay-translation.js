@@ -1,10 +1,11 @@
-// MPL-2.0. Caption overlays using Mozilla/Bergamot or a remote translation provider.
+// MPL-2.0. &tprovider=tinytranslate selects local TinyTranslate instead of Bergamot.
 function createOverlayTranslator(params, target, options) {
   const providers = window.CaptionTranslationProviders;
   const config = providers ? providers.resolveConfig(params) : {
     autoDetect: params.has('autodetect') || params.get('fromlang') === 'auto'
   };
   let source = config.autoDetect ? 'auto' : (params.get('fromlang') || 'en');
+  const tiny = config.provider === 'tinytranslate' && !config.forceLocal;
   let remote = providers && providers.canUseRemoteProvider(config);
   if (remote && config.provider === 'google' && !config.googleApiKey) {
     remote = false;
@@ -17,6 +18,7 @@ function createOverlayTranslator(params, target, options) {
   const CACHE_DURATION = 24 * 60 * 60 * 1000;
   const pendingRequests = new Map();
   const localReplies = new Map();
+  let waitingPreview;
   let worker;
   let requestedSource;
   let requestedModel = 0;
@@ -42,17 +44,72 @@ function createOverlayTranslator(params, target, options) {
     startLocalWorker();
   }
 
-  function startLocalWorker() {
+  function tinyWorker(allowSharing) {
+    const script = 'tiny/translate-worker.js';
+    const room = params.get('room') || params.get('ROOM');
+    const dedicated = () => new Worker(script, { type: 'module' });
+    if (!allowSharing || !room || !window.SharedWorker) return dedicated();
+
+    // Multiple views of a room can use one model. Every view has its own
+    // port, queue and request IDs. Never broadcast a caption to other views.
+    let shared;
+    try {
+      shared = new SharedWorker(script, { type: 'module', name: JSON.stringify([room, target]) });
+    } catch (_) {
+      return dedicated();
+    }
+    let channel = shared.port;
+    let startup = [];
+    const client = {
+      postMessage(message) {
+        if (startup) startup.push(message);
+        channel.postMessage(message);
+      },
+      terminate() {
+        clearTimeout(timer);
+        shared.onerror = channel.onmessage = channel.onerror = null;
+        if (channel === shared.port) channel.close();
+        else channel.terminate();
+      }
+    };
+    // Some embedded browsers expose SharedWorker but reject module scripts.
+    // Replay startup only if there hasn't been a single reply yet.
+    function fallback() {
+      if (!startup) return client.onerror();
+      client.terminate();
+      try {
+        channel = dedicated();
+        channel.onmessage = client.onmessage;
+        channel.onerror = client.onerror;
+        for (const message of startup) channel.postMessage(message);
+        startup = null;
+      } catch (_) {
+        client.onerror();
+      }
+    }
+    const timer = setTimeout(fallback, 5000);
+    shared.onerror = fallback;
+    channel.onmessage = event => {
+      clearTimeout(timer);
+      startup = null;
+      client.onmessage(event);
+    };
+    return client;
+  }
+
+  function startLocalWorker(allowSharing = true) {
     requestedSource = null;
     requestedModel = loadedModel = 0;
-    worker = new Worker('worker.js?ver=35');
+    worker = tiny ? tinyWorker(allowSharing) : new Worker('worker.js?ver=35');
     worker.onmessage = function (event) {
       const [command, result, id] = event.data;
       if (command === 'import_error') {
         options.status('Local translation unavailable');
         stopLocalWorker();
       } else if (command === 'import_reply') {
-        loadModel();
+        // Without an explicit source, wait for the caption's language before
+        // downloading TinyTranslate's encoder and vocabulary.
+        if (!tiny || params.has('fromlang')) loadModel();
       } else if (command === 'load_model_reply') {
         loadedModel++;
         options.status(result);
@@ -66,6 +123,11 @@ function createOverlayTranslator(params, target, options) {
           if (key === id) break;
         }
         watchLocalReplies();
+        if (!localReplies.size && waitingPreview) {
+          const data = waitingPreview;
+          waitingPreview = null;
+          translateCaption(data);
+        }
       }
     };
     worker.onerror = function () {
@@ -76,6 +138,7 @@ function createOverlayTranslator(params, target, options) {
   }
 
   function clearLocalReplies() {
+    waitingPreview = null;
     clearTimeout(replyTimer);
     replyTimer = null;
     for (const request of localReplies.values()) request.resolve(null);
@@ -91,7 +154,7 @@ function createOverlayTranslator(params, target, options) {
 
   function recoverLocalWorker() {
     stopLocalWorker();
-    startLocalWorker();
+    startLocalWorker(false);
   }
 
   function watchLocalReplies() {
@@ -115,10 +178,10 @@ function createOverlayTranslator(params, target, options) {
     worker.postMessage(['load_model', source, target]);
   }
 
-  function translateLocal(text, id) {
+  function translateLocal(text, id, interim) {
     loadModel();
     return new Promise(function (resolve) {
-      worker.postMessage(['translate', source, target, text.split('\n'), id]);
+      worker.postMessage(['translate', source, target, text.split('\n'), id, interim]);
       localReplies.set(id, { resolve, model: requestedModel });
       if (localReplies.size === 1) watchLocalReplies();
     });
@@ -148,7 +211,7 @@ function createOverlayTranslator(params, target, options) {
     }
   }
 
-  return function translateCaption(data) {
+  function translateCaption(data) {
     if (data.c === true && data.final === '') {
       // Clear immediately, even if an earlier translation is still pending.
       clearedThrough = nextId;
@@ -170,6 +233,15 @@ function createOverlayTranslator(params, target, options) {
     const interim = Boolean(data.interm);
     let text = original || data.interm;
     if (typeof text !== 'string' || !text.trim()) return;
+    // Keep at most one pending TinyTranslate preview. Finals always go
+    // straight into the ordered queue, even when the text is identical.
+    if (tiny) {
+      waitingPreview = null;
+      if (interim && localReplies.size) {
+        waitingPreview = data;
+        return;
+      }
+    }
     if (options.useContext && original) {
       messageHistory.push(original);
       if (messageHistory.length > contextSize + 1) messageHistory.shift();
@@ -192,7 +264,7 @@ function createOverlayTranslator(params, target, options) {
           options.status('Translation error: ' + error.message);
         }
       } else if (worker && !sameLanguage()) {
-        paragraphs = await translateLocal(text, id);
+        paragraphs = await translateLocal(text, id, interim);
         if (paragraphs && paragraphs.join('').trim()) {
           translation = paragraphs.join('<br /><br />');
         }
@@ -222,5 +294,6 @@ function createOverlayTranslator(params, target, options) {
     const done = deliver().catch(error => console.error('Caption display failed:', error));
     if (!interim) lastFinal = done;
     return done;
-  };
+  }
+  return translateCaption;
 }

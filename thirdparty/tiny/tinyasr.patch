@@ -1,0 +1,662 @@
+diff --git a/src/kernels.rs b/src/kernels.rs
+--- a/src/kernels.rs
++++ b/src/kernels.rs
+@@ -1567,6 +1567,10 @@
+ fn place(lay: Lay, int4: bool, o: usize, kk: usize) -> (usize, bool) {
+     match (lay, int4) {
+         (Lay::Pair, false) => ((o / 2) * 16 + (o % 2) * 8 + (kk / 8) * 64 + kk % 8, false),
++        // Four adjacent 4-byte dot products per vector, low/high nibbles eight k apart.
++        #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++        (Lay::Pair, true) => ((kk / 16) * 64 + (o / 4) * 32 + (kk % 8 / 4) * 16 + o % 4 * 4 + kk % 4, kk % 16 >= 8),
++        #[cfg(not(all(target_arch = "wasm32", target_feature = "relaxed-simd")))]
+         (Lay::Pair, true) => ((o / 2) * 16 + (o % 2) * 8 + (kk / 16) * 64 + kk % 8, (kk / 8) % 2 == 1),
+         (Lay::Dot4, false) => ((kk / 4) * 32 + (o / 4) * 16 + (o % 4) * 4 + kk % 4, false),
+         (Lay::Dot4, true) => ((kk / 8) * 32 + (o / 4) * 16 + (o % 4) * 4 + kk % 4, (kk / 4) % 2 == 1),
+@@ -1613,6 +1617,12 @@
+                 s[(jp * ng + c) * wd + o] = scale(j, c) / if int4 { 16.0 } else { 1.0 };
+             }
+         }
++        // Caption.Ninja: store both INT4 codes as unsigned code + 8 once at load.
++        // The relaxed dot products subtract the activation offset for each group.
++        #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++        if int4 && lay == Lay::Pair {
++            for byte in &mut w { *byte ^= 0x88; }
++        }
+         Quant { n, k, group, int4, lay, w, s }
+     }
+
+@@ -1626,6 +1636,8 @@
+         let (jp, o) = (j / wd, j % wd);
+         let (b, hi) = place(self.lay, self.int4, o, kk);
+         let b = self.w[jp * self.panel_bytes() + b];
++        #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++        let b = if self.int4 && self.lay == Lay::Pair { b ^ 0x88 } else { b };
+         let v = if self.int4 { (if hi { b & 0xf0 } else { b << 4 }) as i8 } else { b as i8 };
+         (v, self.s[(jp * (self.k / self.group) + kk / self.group) * wd + o])
+     }
+@@ -1821,9 +1833,48 @@
+     #[allow(clippy::too_many_arguments)]
+     #[inline(never)]
+     fn block(&self, path: Path, act: &Act, p0: usize, p1: usize, m: usize, jp0: usize, jp1: usize, bias: &[f32], out: &mut [f32], r0: usize, c0: usize, stride: usize) {
++        #[cfg(all(feature = "std", target_arch = "wasm32", target_feature = "simd128", not(target_feature = "relaxed-simd")))]
++        {
++            // Same integer sums with two instruction sequences. Time equal
++            // halves of real blocks during warmup, then keep the faster one.
++            std::thread_local! {
++                static TRIAL: core::cell::Cell<(u32, f64, f64)> = const { core::cell::Cell::new((0, 0.0, 0.0)) };
++            }
++            let (count, mul, dot) = TRIAL.get();
++            // Ignore early compilation time. Use a margin before switching
++            // and cap samples even on browsers with a coarse clock.
++            const WARMUP: u32 = 192;
++            let finished = count >= WARMUP + 120 || (count >= WARMUP + 16 && mul + dot >= 0.08);
++            if finished && dot < 0.94 * mul {
++                return self.block_kernel::<true>(path, act, p0, p1, m, jp0, jp1, bias, out, r0, c0, stride);
++            }
++            let panels = jp1 - jp0;
++            if count < WARMUP {
++                TRIAL.set((count + 1, 0.0, 0.0));
++            } else if !finished && self.int4 && panels % 2 == 0 && (p1 - p0) * panels * self.k >= 32768 {
++                let mid = jp0 + panels / 2;
++                let start = wasm::time();
++                self.block_kernel::<false>(path, act, p0, p1, m, jp0, mid, bias, out, r0, c0, stride);
++                let split = wasm::time();
++                self.block_kernel::<true>(path, act, p0, p1, m, mid, jp1, bias, out, r0, c0, stride);
++                let end = wasm::time();
++                TRIAL.set((count + 1, mul + (split - start), dot + (end - split)));
++                return;
++            }
++        }
++        self.block_kernel::<false>(path, act, p0, p1, m, jp0, jp1, bias, out, r0, c0, stride);
++    }
++
++    #[allow(clippy::too_many_arguments)]
++    #[inline(never)]
++    fn block_kernel<const DOT: bool>(&self, path: Path, act: &Act, p0: usize, p1: usize, m: usize, jp0: usize, jp1: usize, bias: &[f32], out: &mut [f32], r0: usize, c0: usize, stride: usize) {
+         let (n, k, g) = (self.n, self.k, self.group);
+         let ng = k / g;
+         let pb = self.panel_bytes();
++        // Caption.Ninja: this offset depends only on a row pair, never on
++        // the output panel. Compute it once per group for the entire block.
++        #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++        let offsets = if self.int4 { wasm::offsets(&act.q, g) } else { Vec::new() };
+         let mut jp = jp0;
+         #[cfg(target_arch = "aarch64")]
+         #[allow(unsafe_code)]
+@@ -1903,11 +1954,37 @@
+                 continue;
+             }
+             let mut p = p0;
++            // Store whole 4 x 8 tiles directly. The existing path below
++            // handles partial panels and the padded last row.
++            #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++            #[allow(unsafe_code)]
++            if self.int4 && path == Path::Wasm && p1 - p0 >= 2 && j0 + 8 <= n && g % 16 == 0 && k % g == 0 {
++                let pairs = p1 - p0;
++                assert!(act.q.len() >= pairs * 2 * k && act.s.len() >= pairs * ng * 4 && offsets.len() >= pairs * ng);
++                assert!(w.len() == k * 4 && sw.len() >= ng * 8 && bias.len() >= j0 + 8);
++                while p + 2 <= p1 && 2 * p + 4 <= m {
++                    let o = (2 * p - r0) * stride + j0 - c0;
++                    assert!(o + 3 * stride + 8 <= out.len());
++                    let i = p - p0;
++                    // SAFETY: all rows, scales, panel and output ranges checked above.
++                    unsafe {
++                        wasm::store_int4(act.q.as_ptr().add(i * 2 * k), act.s.as_ptr().add(i * ng * 4),
++                            w.as_ptr(), sw.as_ptr(), offsets.as_ptr().add(i * ng), k, g,
++                            bias.as_ptr().add(j0), out.as_mut_ptr().add(o), stride);
++                    }
++                    p += 2;
++                }
++            }
+             while p < p1 {
+                 let rp = if path == Path::Mmla && p1 - p >= 4 { 4 } else if p1 - p >= 2 { 2 } else { 1 };
+                 let (a, sa) = (&act.q[(p - p0) * 2 * k..(p - p0 + rp) * 2 * k], &act.s[(p - p0) * ng * 4..(p - p0 + rp) * ng * 4]);
+                 let mut t = [[[0f32; 4]; 4]; RPMAX];
+-                tile(path, rp, self.int4, a, sa, w, sw, k, g, &mut t);
++                tile::<DOT>(path, rp, self.int4, a, sa, w, sw, k, g, &mut t,
++                    #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++                    if self.int4 { &offsets[(p - p0) * ng..] } else { &[] },
++                    #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++                    (2 * p + 1 == m),
++                );
+                 for (r, t) in t.iter().enumerate().take(rp) {
+                     let rr = 2 * (p + r);
+                     if rr + 2 <= m && j0 + 8 <= n {
+@@ -2416,7 +2493,10 @@
+ /// One kernel call: rp (1, 2) row pairs x the 4 output pairs of one panel, 2 x 2 blocks of f32 into t[row pair][pair].
+ #[allow(clippy::too_many_arguments)]
+ #[inline(always)]
+-fn tile(path: Path, rp: usize, int4: bool, a: &[i8], sa: &[f32], w: &[u8], sw: &[f32], k: usize, g: usize, t: &mut [[[f32; 4]; 4]; RPMAX]) {
++fn tile<const DOT: bool>(path: Path, rp: usize, int4: bool, a: &[i8], sa: &[f32], w: &[u8], sw: &[f32], k: usize, g: usize, t: &mut [[[f32; 4]; 4]; RPMAX],
++    #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))] offsets: &[core::arch::wasm32::v128],
++    #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))] single: bool,
++) {
+     let ng = k / g;
+     assert!((1..=RPMAX).contains(&rp) && (rp <= 2 || path == Path::Mmla) && a.len() >= rp * 2 * k && sa.len() >= rp * ng * 4);
+     assert!(w.len() >= k * if int4 { 4 } else { 8 } && sw.len() >= ng * 8 && g % 16 == 0 && k % g == 0);
+@@ -2469,10 +2549,13 @@
+             // SAFETY: as above.
+             unsafe {
+                 match (rp, int4) {
+-                    (2, true) => wasm::tile::<2, true>(a.as_ptr(), sa.as_ptr(), w.as_ptr(), sw.as_ptr(), k, g, t),
+-                    (2, false) => wasm::tile::<2, false>(a.as_ptr(), sa.as_ptr(), w.as_ptr(), sw.as_ptr(), k, g, t),
+-                    (_, true) => wasm::tile::<1, true>(a.as_ptr(), sa.as_ptr(), w.as_ptr(), sw.as_ptr(), k, g, t),
+-                    (_, false) => wasm::tile::<1, false>(a.as_ptr(), sa.as_ptr(), w.as_ptr(), sw.as_ptr(), k, g, t),
++                    (2, true) => wasm::tile::<DOT, 2, true, 4>(a.as_ptr(), sa.as_ptr(), w.as_ptr(), sw.as_ptr(), k, g, t, #[cfg(target_feature = "relaxed-simd")] offsets),
++                    (2, false) => wasm::tile::<DOT, 2, false, 4>(a.as_ptr(), sa.as_ptr(), w.as_ptr(), sw.as_ptr(), k, g, t, #[cfg(target_feature = "relaxed-simd")] offsets),
++                    // Do not evaluate the padded second row on single-token steps.
++                    #[cfg(target_feature = "relaxed-simd")]
++                    (_, true) if single => wasm::tile::<DOT, 1, true, 1>(a.as_ptr(), sa.as_ptr(), w.as_ptr(), sw.as_ptr(), k, g, t, #[cfg(target_feature = "relaxed-simd")] offsets),
++                    (_, true) => wasm::tile::<DOT, 1, true, 2>(a.as_ptr(), sa.as_ptr(), w.as_ptr(), sw.as_ptr(), k, g, t, #[cfg(target_feature = "relaxed-simd")] offsets),
++                    (_, false) => wasm::tile::<DOT, 1, false, 2>(a.as_ptr(), sa.as_ptr(), w.as_ptr(), sw.as_ptr(), k, g, t, #[cfg(target_feature = "relaxed-simd")] offsets),
+                 }
+             }
+         }
+@@ -3299,6 +3382,14 @@
+ mod wasm {
+     use core::arch::wasm32::*;
+
++    #[cfg(all(feature = "std", not(target_feature = "relaxed-simd")))]
++    pub(super) fn time() -> f64 {
++        #[link(wasm_import_module = "env")]
++        unsafe extern "C" { fn now() -> f64; }
++        // SAFETY: the same seconds clock used by the WebAssembly entry point.
++        unsafe { now() }
++    }
++
+     /// 2 x 2 block accumulators [r0 o0, r0 o1, r1 o0, r1 o1], one i32x4 each, summed across their lanes at the end.
+     #[derive(Clone, Copy)]
+     struct Blk(v128, v128, v128, v128);
+@@ -3312,7 +3403,24 @@
+         /// Widening multiplies (smull / pmullw), two steps' int16 products added (|a| <= 127, |w| <= 128: no
+         /// overflow), then widened pairwise into the int32 sums.
+         #[inline(always)]
+-        fn mac2(&mut self, a0: v128, x0: v128, w0: v128, a1: v128, x1: v128, w1: v128) {
++        fn mac2<const DOT: bool>(&mut self, a0: v128, x0: v128, w0: v128, a1: v128, x1: v128, w1: v128) {
++            if DOT {
++                // Widen both signed halves before the pairwise dot products.
++                // This keeps each 32-bit lane identical to the extmul path.
++                let a0_0 = i16x8_extend_low_i8x16(a0);
++                let a0_1 = i16x8_extend_high_i8x16(a0);
++                let w0_0 = i16x8_extend_low_i8x16(w0);
++                let w0_1 = i16x8_extend_high_i8x16(w0);
++                let a1_0 = i16x8_extend_low_i8x16(a1);
++                let a1_1 = i16x8_extend_high_i8x16(a1);
++                let w1_0 = i16x8_extend_low_i8x16(w1);
++                let w1_1 = i16x8_extend_high_i8x16(w1);
++                self.0 = i32x4_add(self.0, i32x4_add(i32x4_dot_i16x8(a0_0, w0_0), i32x4_dot_i16x8(a1_0, w1_0)));
++                self.1 = i32x4_add(self.1, i32x4_add(i32x4_dot_i16x8(a0_0, w0_1), i32x4_dot_i16x8(a1_0, w1_1)));
++                self.2 = i32x4_add(self.2, i32x4_add(i32x4_dot_i16x8(a0_1, w0_0), i32x4_dot_i16x8(a1_1, w1_0)));
++                self.3 = i32x4_add(self.3, i32x4_add(i32x4_dot_i16x8(a0_1, w0_1), i32x4_dot_i16x8(a1_1, w1_1)));
++                return;
++            }
+             let d00 = i16x8_add(i16x8_extmul_low_i8x16(a0, w0), i16x8_extmul_low_i8x16(a1, w1));
+             let d11 = i16x8_add(i16x8_extmul_high_i8x16(a0, w0), i16x8_extmul_high_i8x16(a1, w1));
+             let d10 = i16x8_add(i16x8_extmul_low_i8x16(x0, w0), i16x8_extmul_low_i8x16(x1, w1));
+@@ -3336,35 +3444,18 @@
+         i64x2_shuffle::<1, 0>(v, v)
+     }
+
+-    /// int4 on relaxed SIMD: `i32x4.relaxed_dot_i8x16_i7x16_add_s` (sdot / pmaddubsw-like). Its second operand is
+-    /// exact on every engine only with the top bit clear (0..=127), so the weights go in + 8 (0..=15) and 8 x the sum
+-    /// of the activations comes off (`sum`). d = [r0 o0, r0 o0, r1 o1, r1 o1] (a: [row 0 | row 1] x w: [output 0 |
+-    /// output 1], 4-k halves), x = the same with the rows swapped: [r1 o0, r1 o0, r0 o1, r0 o1].
+     #[cfg(target_feature = "relaxed-simd")]
+-    #[derive(Clone, Copy)]
+-    struct Dot(v128, v128);
+-
+-    #[cfg(target_feature = "relaxed-simd")]
+-    impl Dot {
+-        #[inline(always)]
+-        fn zero() -> Dot {
+-            Dot(i32x4_splat(0), i32x4_splat(0))
+-        }
+-        #[inline(always)]
+-        fn mac(&mut self, a: v128, x: v128, w: v128) {
+-            self.0 = i32x4_relaxed_dot_i8x16_i7x16_add(a, w, self.0);
+-            self.1 = i32x4_relaxed_dot_i8x16_i7x16_add(x, w, self.1);
+-        }
+-        /// [r0 o0, r0 o1, r1 o0, r1 o1] (MMLA_LANES), x 16: the sums with the weights x 16 as `Blk` makes them. sa:
+-        /// the activations' sums [r0, r0, r1, r1] (4-k halves), the same dot with ones.
+-        #[inline(always)]
+-        fn sum(&self, sa: v128) -> v128 {
+-            let (d, x) = (i32x4_sub(self.0, i32x4_shl(sa, 3)), i32x4_sub(self.1, i32x4_shl(swap(sa), 3)));
+-            let e = i32x4_shuffle::<0, 2, 4, 6>(d, x); // r0o0 r1o1 r1o0 r0o1 (first halves)
+-            let o = i32x4_shuffle::<1, 3, 5, 7>(d, x);
+-            let s = i32x4_add(e, o);
+-            i32x4_shl(i32x4_shuffle::<0, 3, 2, 1>(s, s), 4)
+-        }
++    pub(super) fn offsets(q: &[i8], g: usize) -> alloc::vec::Vec<v128> {
++        let one = i8x16_splat(1);
++        q.chunks_exact(2 * g).map(|pair| {
++            let mut sum = i32x4_splat(0);
++            for codes in pair.chunks_exact(16) {
++                // SAFETY: one complete vector of packed row-pair codes.
++                let a = unsafe { v128_load(codes.as_ptr().cast()) };
++                sum = i32x4_relaxed_dot_i8x16_i7x16_add(a, one, sum);
++            }
++            i32x4_shl(i32x4_add(sum, i32x4_shuffle::<1, 0, 3, 2>(sum, sum)), 3)
++        }).collect()
+     }
+
+     #[inline(always)]
+@@ -3752,59 +3843,96 @@
+         }
+     }
+
++    #[cfg(target_feature = "relaxed-simd")]
++    #[inline(always)]
++    unsafe fn int4_rows<const RP: usize, const ROWS: usize>(
++        a: *const i8, sa: *const f32, w: *const u8, sw: *const f32,
++        offsets: *const v128, k: usize, g: usize,
++    ) -> [[v128; 2]; 4] {
++        let ng = k / g;
++        // SAFETY: the caller checks RP row pairs, scales and offsets,
++        // and a full panel of eight outputs. ROWS <= 2 * RP <= 4.
++        unsafe {
++            // Broadcast four signed activations across eight outputs. Each lane
++            // accumulates a complete dot, with one bias correction per group.
++            let mut f = [[f32x4_splat(0.0); 2]; 4];
++            for c in 0..ng {
++                let mut d = [[i32x4_splat(0); 2]; 4];
++                let mut kk = c * g;
++                while kk < (c + 1) * g {
++                    for part in 0..2 {
++                        let wp = w.add(kk * 4 + part * 16);
++                        let w0 = v128_load(wp.cast());
++                        let w1 = v128_load(wp.add(32).cast());
++                        let lo0 = v128_and(w0, i8x16_splat(15));
++                        let lo1 = v128_and(w1, i8x16_splat(15));
++                        let hi0 = v128_and(u16x8_shr(w0, 4), i8x16_splat(15));
++                        let hi1 = v128_and(u16x8_shr(w1, 4), i8x16_splat(15));
++                        for r in 0..ROWS {
++                            let ap = a.add((r / 2) * 2 * k + kk * 2 + (r % 2) * 8 + part * 4);
++                            let lo = v128_load32_splat(ap.cast());
++                            let hi = v128_load32_splat(ap.add(16).cast());
++                            d[r][0] = i32x4_relaxed_dot_i8x16_i7x16_add(lo, lo0, d[r][0]);
++                            d[r][1] = i32x4_relaxed_dot_i8x16_i7x16_add(lo, lo1, d[r][1]);
++                            d[r][0] = i32x4_relaxed_dot_i8x16_i7x16_add(hi, hi0, d[r][0]);
++                            d[r][1] = i32x4_relaxed_dot_i8x16_i7x16_add(hi, hi1, d[r][1]);
++                        }
++                    }
++                    kk += 16;
++                }
++                for r in 0..ROWS {
++                    let lane = (r / 2 * ng + c) * 4 + 2 * (r % 2);
++                    let offset = v128_load32_splat(offsets.cast::<u32>().add(lane));
++                    let scale = v128_load32_splat(sa.add(lane).cast());
++                    for h in 0..2 {
++                        let sum = i32x4_shl(i32x4_sub(d[r][h], offset), 4);
++                        let x = f32x4_convert_i32x4(sum);
++                        let y = f32x4_mul(scale, v128_load(sw.add(c * 8 + h * 4).cast()));
++                        f[r][h] = if RP == 2 { fmadd(x, y, f[r][h]) } else { f32x4_add(f[r][h], f32x4_mul(x, y)) };
++                    }
++                }
++            }
++            f
++        }
++    }
++
++    #[cfg(target_feature = "relaxed-simd")]
++    #[inline(never)]
++    pub(super) unsafe fn store_int4(
++        a: *const i8, sa: *const f32, w: *const u8, sw: *const f32,
++        offsets: *const v128, k: usize, g: usize, bias: *const f32, out: *mut f32, stride: usize,
++    ) {
++        // SAFETY: block_kernel checked all four rows and eight columns.
++        unsafe {
++            let f = int4_rows::<2, 4>(a, sa, w, sw, offsets, k, g);
++            for r in 0..4 {
++                for h in 0..2 {
++                    let b = v128_load(bias.add(h * 4).cast());
++                    v128_store(out.add(r * stride + h * 4).cast(), f32x4_add(f[r][h], b));
++                }
++            }
++        }
++    }
++
+     /// wasm SIMD128 kernel: one row pair x two output pairs (or 2 row pairs x 2 output pairs on relaxed-simd INT4,
+     /// amortizing weight loads and nibble unpacks over 4 rows), 16 k per iteration.
+-    pub unsafe fn tile<const RP: usize, const INT4: bool>(a: *const i8, sa: *const f32, w: *const u8, sw: *const f32, k: usize, g: usize, t: &mut [[[f32; 4]; 4]; super::RPMAX]) {
++    pub unsafe fn tile<const DOT: bool, const RP: usize, const INT4: bool, const ROWS: usize>(a: *const i8, sa: *const f32, w: *const u8, sw: *const f32, k: usize, g: usize, t: &mut [[[f32; 4]; 4]; super::RPMAX],
++        #[cfg(target_feature = "relaxed-simd")] offsets: &[v128],
++    ) {
+         let ng = k / g;
+         let mask = i8x16_splat(0xf0u8 as i8);
+         // SAFETY: the caller (`tile`) guarantees RP row pairs of 2k activations and ng x 4 scales each, and a panel.
+         unsafe {
+             #[cfg(target_feature = "relaxed-simd")]
+-            if INT4 && RP == 2 {
+-                let (m0f, m08, one) = (i8x16_splat(0x0f), i8x16_splat(8), i8x16_splat(1));
+-                let (ap0, ap1) = (a, a.add(2 * k));
+-                let (sap0, sap1) = (sa, sa.add(ng * 4));
+-                for half in 0..2 {
+-                    let wp = w.add(32 * half);
+-                    let (mut f00, mut f01) = (f32x4_splat(0.0), f32x4_splat(0.0));
+-                    let (mut f10, mut f11) = (f32x4_splat(0.0), f32x4_splat(0.0));
+-                    for c in 0..ng {
+-                        let (mut d00, mut d01, mut as0) = (Dot::zero(), Dot::zero(), i32x4_splat(0));
+-                        let (mut d10, mut d11, mut as1) = (Dot::zero(), Dot::zero(), i32x4_splat(0));
+-                        let mut kk = c * g;
+-                        while kk < (c + 1) * g {
+-                            let (v0, v1) = (v128_load(wp.add(kk * 4) as *const v128), v128_load(wp.add(kk * 4 + 16) as *const v128));
+-                            let (w0l, w0h) = (v128_xor(v128_and(v0, m0f), m08), v128_xor(u8x16_shr(v0, 4), m08));
+-                            let (w1l, w1h) = (v128_xor(v128_and(v1, m0f), m08), v128_xor(u8x16_shr(v1, 4), m08));
+-                            let (a0, a1) = (v128_load(ap0.add(kk * 2) as *const v128), v128_load(ap0.add(kk * 2 + 16) as *const v128));
+-                            let (x0, x1) = (swap(a0), swap(a1));
+-                            as0 = i32x4_relaxed_dot_i8x16_i7x16_add(a1, one, i32x4_relaxed_dot_i8x16_i7x16_add(a0, one, as0));
+-                            d00.mac(a0, x0, w0l);
+-                            d00.mac(a1, x1, w0h);
+-                            d01.mac(a0, x0, w1l);
+-                            d01.mac(a1, x1, w1h);
+-                            let (b0, b1) = (v128_load(ap1.add(kk * 2) as *const v128), v128_load(ap1.add(kk * 2 + 16) as *const v128));
+-                            let (y0, y1) = (swap(b0), swap(b1));
+-                            as1 = i32x4_relaxed_dot_i8x16_i7x16_add(b1, one, i32x4_relaxed_dot_i8x16_i7x16_add(b0, one, as1));
+-                            d10.mac(b0, y0, w0l);
+-                            d10.mac(b1, y1, w0h);
+-                            d11.mac(b0, y0, w1l);
+-                            d11.mac(b1, y1, w1h);
+-                            kk += 16;
+-                        }
+-                        let sw0 = v128_load64_splat(sw.add(c * 8 + 4 * half) as *const u64);
+-                        let sw1 = v128_load64_splat(sw.add(c * 8 + 4 * half + 2) as *const u64);
+-                        let sav0 = v128_load(sap0.add(c * 4) as *const v128);
+-                        f00 = fmadd(f32x4_convert_i32x4(d00.sum(as0)), f32x4_mul(sav0, sw0), f00);
+-                        f01 = fmadd(f32x4_convert_i32x4(d01.sum(as0)), f32x4_mul(sav0, sw1), f01);
+-                        let sav1 = v128_load(sap1.add(c * 4) as *const v128);
+-                        f10 = fmadd(f32x4_convert_i32x4(d10.sum(as1)), f32x4_mul(sav1, sw0), f10);
+-                        f11 = fmadd(f32x4_convert_i32x4(d11.sum(as1)), f32x4_mul(sav1, sw1), f11);
+-                    }
+-                    v128_store(t[0][2 * half].as_mut_ptr() as *mut v128, f00);
+-                    v128_store(t[0][2 * half + 1].as_mut_ptr() as *mut v128, f01);
+-                    v128_store(t[1][2 * half].as_mut_ptr() as *mut v128, f10);
+-                    v128_store(t[1][2 * half + 1].as_mut_ptr() as *mut v128, f11);
++            if INT4 {
++                assert!(offsets.len() >= RP * ng);
++                let f = int4_rows::<RP, ROWS>(a, sa, w, sw, offsets.as_ptr(), k, g);
++                for pair in 0..RP {
++                    for h in 0..2 {
++                        let (x, y) = (f[pair * 2][h], f[pair * 2 + 1][h]);
++                        v128_store(t[pair][2 * h].as_mut_ptr().cast(), i64x2_shuffle::<0, 2>(x, y));
++                        v128_store(t[pair][2 * h + 1].as_mut_ptr().cast(), i64x2_shuffle::<1, 3>(x, y));
++                    }
+                 }
+                 return;
+             }
+@@ -3814,30 +3942,6 @@
+                     let w = w.add(32 * half);
+                     let (mut f0, mut f1) = (f32x4_splat(0.0), f32x4_splat(0.0));
+                     for c in 0..ng {
+-                        #[cfg(target_feature = "relaxed-simd")]
+-                        if INT4 {
+-                            let (mut d0, mut d1, mut asum) = (Dot::zero(), Dot::zero(), i32x4_splat(0));
+-                            let (m0f, m08, one) = (i8x16_splat(0x0f), i8x16_splat(8), i8x16_splat(1));
+-                            let mut kk = c * g;
+-                            while kk < (c + 1) * g {
+-                                let (a0, a1) = (v128_load(a.add(kk * 2) as *const v128), v128_load(a.add(kk * 2 + 16) as *const v128));
+-                                let (x0, x1) = (swap(a0), swap(a1));
+-                                asum = i32x4_relaxed_dot_i8x16_i7x16_add(a1, one, i32x4_relaxed_dot_i8x16_i7x16_add(a0, one, asum));
+-                                let (v0, v1) = (v128_load(w.add(kk * 4) as *const v128), v128_load(w.add(kk * 4 + 16) as *const v128));
+-                                // low nibbles (k .. k + 8), high nibbles (k + 8 .. k + 16): two's complement + 8
+-                                d0.mac(a0, x0, v128_xor(v128_and(v0, m0f), m08));
+-                                d0.mac(a1, x1, v128_xor(u8x16_shr(v0, 4), m08));
+-                                d1.mac(a0, x0, v128_xor(v128_and(v1, m0f), m08));
+-                                d1.mac(a1, x1, v128_xor(u8x16_shr(v1, 4), m08));
+-                                kk += 16;
+-                            }
+-                            let sav = v128_load(sa.add(c * 4) as *const v128);
+-                            let s0 = f32x4_mul(sav, v128_load64_splat(sw.add(c * 8 + 4 * half) as *const u64));
+-                            let s1 = f32x4_mul(sav, v128_load64_splat(sw.add(c * 8 + 4 * half + 2) as *const u64));
+-                            f0 = f32x4_add(f0, f32x4_mul(f32x4_convert_i32x4(d0.sum(asum)), s0));
+-                            f1 = f32x4_add(f1, f32x4_mul(f32x4_convert_i32x4(d1.sum(asum)), s1));
+-                            continue;
+-                        }
+                         let (mut b0, mut b1) = (Blk::zero(), Blk::zero());
+                         let mut kk = c * g;
+                         while kk < (c + 1) * g {
+@@ -3845,12 +3949,12 @@
+                             let (x0, x1) = (swap(a0), swap(a1));
+                             if INT4 {
+                                 let (v0, v1) = (v128_load(w.add(kk * 4) as *const v128), v128_load(w.add(kk * 4 + 16) as *const v128));
+-                                b0.mac2(a0, x0, i8x16_shl(v0, 4), a1, x1, v128_and(v0, mask));
+-                                b1.mac2(a0, x0, i8x16_shl(v1, 4), a1, x1, v128_and(v1, mask));
++                                b0.mac2::<DOT>(a0, x0, i8x16_shl(v0, 4), a1, x1, v128_and(v0, mask));
++                                b1.mac2::<DOT>(a0, x0, i8x16_shl(v1, 4), a1, x1, v128_and(v1, mask));
+                             } else {
+                                 let wp = w.add(kk * 8);
+-                                b0.mac2(a0, x0, v128_load(wp as *const v128), a1, x1, v128_load(wp.add(64) as *const v128));
+-                                b1.mac2(a0, x0, v128_load(wp.add(16) as *const v128), a1, x1, v128_load(wp.add(80) as *const v128));
++                                b0.mac2::<DOT>(a0, x0, v128_load(wp as *const v128), a1, x1, v128_load(wp.add(64) as *const v128));
++                                b1.mac2::<DOT>(a0, x0, v128_load(wp.add(16) as *const v128), a1, x1, v128_load(wp.add(80) as *const v128));
+                             }
+                             kk += 16;
+                         }
+@@ -3878,7 +3982,7 @@
+     fn panel<'s>(&'s self, jp: usize, scratch: &'s mut [f32]) -> &'s [f32] {
+         const { assert!(NR == 16) };
+         let (k, g) = (self.k, self.group);
+-        if self.lay != Lay::Pair {
++        if self.lay != Lay::Pair || (cfg!(all(target_arch = "wasm32", target_feature = "relaxed-simd")) && self.int4) {
+             // another layout (met here only when the path is forced to f32, and in tests): weight by weight
+             let j0 = jp * NR;
+             let cols = NR.min(self.n - j0);
+@@ -5469,7 +5573,7 @@
+                 for p in 0..m.div_ceil(2) {
+                     for jp in 0..n.div_ceil(8) {
+                         let mut t = [[[0f32; 4]; 4]; RPMAX];
+-                        tile(path, 1, int4, &act.q[p * 2 * k..], &act.s[p * ng * 4..], &q.w[jp * pb..], &q.s[jp * ng * 8..], k, g, &mut t);
++                        tile::<false>(path, 1, int4, &act.q[p * 2 * k..], &act.s[p * ng * 4..], &q.w[jp * pb..], &q.s[jp * ng * 8..], k, g, &mut t, #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))] &wasm::offsets(&act.q[p * 2 * k..], g), #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))] false);
+                         for pp in 0..4 {
+                             for (l, &(ri, oi)) in lanes.iter().enumerate() {
+                                 let (r, o) = (2 * p + ri, jp * 8 + 2 * pp + oi);
+diff --git a/src/model.rs b/src/model.rs
+--- a/src/model.rs
++++ b/src/model.rs
+@@ -1068,6 +1068,65 @@
+         give(yb);
+     });
+     (y, to, fo)
++}
++
++// Caption.Ninja: only the local, finite-context front end is prefix stable.
++// Never reuse attention states computed with different right context.
++#[derive(Default)]
++pub(crate) struct FrontCache {
++    pcm: Vec<f32>,
++    feats: Vec<f32>,
++    embed: Vec<f32>,
++}
++
++impl FrontCache {
++    // The turn check can start at a different sample than the pending
++    // sentence. Keep that sentence's cached prefix for the final search.
++    pub(crate) fn turn(&mut self, m: &Model, audio: &[f32], lang: usize) -> Option<(Vec<f32>, usize)> {
++        if self.pcm.len() >= 3200 && audio.len() >= 3200 && self.pcm[..3200] != audio[..3200] {
++            return m.encode_audio(audio, lang);
++        }
++        self.encode(m, audio, lang)
++    }
++
++
++    pub(crate) fn encode(&mut self, m: &Model, audio: &[f32], lang: usize) -> Option<(Vec<f32>, usize)> {
++        let t = Fbank::num_frames(audio.len());
++        if t < 16 { return None; }
++        // Bound retained buffers even on a continuous utterance.
++        if t > 1200 { return m.encode_audio(audio, lang); }
++        let prefix = self.pcm.iter().zip(audio).take_while(|(a, b)| a.to_bits() == b.to_bits()).count();
++        let ready = Fbank::num_ready(prefix);
++        self.pcm.clear();
++        self.pcm.extend_from_slice(audio);
++        self.feats.resize(t * BINS, 0.0);
++        let fb = Fbank::new();
++        for (i, row) in self.feats.chunks_exact_mut(BINS).enumerate().skip(ready) {
++            fb.frame(audio, 0, i, row);
++        }
++        let Some(emb) = &m.embed else { return Some(m.encode_full(&self.feats, t, lang)); };
++        let lv = &m.lang_vec[lang];
++        // The three convolutions need 9 feature rows, stride 2. Keep three
++        // right neighbours for ConvNeXt and one more for the last SIMD tile.
++        // Resume on complete batches of 3 ConvNeXt rows and 4 projection rows.
++        let stable = (ready.saturating_sub(7) / 2).saturating_sub(4);
++        // Leave more than 8 rows so QuantF uses the identical projection kernel.
++        let skip = stable.min(((t - 7) / 2).saturating_sub(9)).min(self.embed.len() / lv.len()) / 12 * 12;
++        // Keep the original 3x3 output block boundaries and the left halo.
++        let block = (1 << 18) / (FW * 9 * 32);
++        let start = skip.saturating_sub(3) / block * block;
++        let (rows, count) = emb.convs(&self.feats[2 * start * BINS..], t - 2 * start, 3);
++        let tc = start + count;
++        let suffix = emb.convnext(&rows[(skip - start) * FW * C3..], tc - skip + 6);
++        drop(rows);
++        let tail = emb.finish(&suffix, tc - skip);
++        self.embed.truncate(skip * lv.len());
++        self.embed.extend_from_slice(&tail);
++        let mut e = self.embed.clone();
++        e.chunks_exact_mut(lv.len()).for_each(|r| add(r, lv));
++        let result = m.encode(e, tc, None, &[]);
++        Some(result)
++    }
+ }
+
+ impl Embed {
+diff --git a/src/session.rs b/src/session.rs
+--- a/src/session.rs
++++ b/src/session.rs
+@@ -44,6 +44,17 @@
+ /// Silence after the audio of a full pass (the model writes the last word only once it has heard some).
+ pub(crate) const TAIL: usize = 12800;
+
++// Only reuse the turn score if the real audio has identical filterbank
++// features, including the frames straddling the start of the predicted tail.
++struct TurnScore {
++    from: i64,
++    until: i64,
++    first: usize,
++    tail: Vec<f32>,
++    score: f32,
++    secs: f64,
++}
++
+ pub struct Session<'m> {
+     m: &'m Models,
+     opt: Options,
+@@ -51,6 +62,8 @@
+     t_start: std::time::Instant,
+     lang: usize, // its place among the model's languages
+     stream: crate::model::Stream<'m>,
++    front: crate::model::FrontCache,
++    turn_score: Option<TurnScore>,
+     stoks: Vec<Token>,
+     pending: Vec<f32>, // input not making a whole frame yet
+     aud: Vec<f32>,     // kept audio, whole frames
+@@ -103,6 +116,8 @@
+             opt,
+             lang,
+             stream: m.asr.stream(lang),
++            front: Default::default(),
++            turn_score: None,
+             stoks: Vec::new(),
+             pending: Vec::new(),
+             aud: Vec::new(),
+@@ -363,7 +378,10 @@
+         // the search on this thread: other threads sleep through its small steps (fewer cycles, a few ms later);
+         // in low_cpu mode, mid-sentence live refreshes use greedy (beam 1), while sentence-end / finish use opt.beam
+         let beam = if self.opt.low_cpu && !final_pass { 1 } else { self.opt.beam };
+-        let tk = self.m.asr.full(&x, self.lang, beam, true, self.ctx_graph.as_ref());
++        let tk = match self.front.encode(&self.m.asr, &x, self.lang) {
++            Some((enc, te)) => self.m.asr.search(&enc, te, self.lang, beam, true, self.ctx_graph.as_ref()),
++            None => Vec::new(),
++        };
+         let secs = match (t0, self.now()) {
+             (Some(a), Some(b)) => b - a,
+             _ => x.len() as f64 / SR as f64 * self.opt.decode_rtf as f64,
+@@ -508,11 +526,58 @@
+         let from = self.aud0.max(self.turn0).max(self.pos - eou_win);
+         let mut turn = self.audio(from, self.pos).to_vec();
+         turn.resize(turn.len() + (PAD - self.quiet.min(PAD)) as usize * FR as usize, 0.0);
+-        let Some(p) = self.m.eou(&turn, self.lang) else { return };
++        let Some(p) = self.front.encode(&self.m.asr, &turn, self.lang)
++            .and_then(|(enc, te)| self.m.asr.head_on(&enc, te, self.lang).1) else { return };
+         self.ev.push(Event::Eou { at: self.pos as f32 / SR as f32, p });
+         if let Some(last) = self.open.last_mut() {
+             last.w = close(&last.w, p > 0.5, &self.m.asr.langs[self.lang]);
+         }
++    }
++
++    // During a very quiet pause, use spare time to evaluate the usual
++    // low-CPU end-of-turn check. Nothing here commits or changes words.
++    fn predict_turn(&mut self, frame: &[f32]) {
++        use crate::fbank::Fbank;
++        if self.turn_score.is_some() || self.skip_stream || !self.opt.low_cpu || !self.spoke
++            || !(1..=8).contains(&self.quiet) || !self.m.asr.has_head()
++            || self.pos - self.turn0 > 6 * SR
++            || !frame[frame.len() / 2..].iter().all(|x| x.abs() <= 2e-5)
++        {
++            return;
++        }
++        let until = self.pos + (12 - self.quiet) * FR;
++        let from = self.aud0.max(self.turn0);
++        let mut x = self.audio(from, self.pos).to_vec();
++        // Samples already appended to this session never change. Only
++        // windows beyond num_ready can depend on the assumed silence.
++        let first = Fbank::num_ready(x.len());
++        x.resize((until - from) as usize, 0.0);
++        let tail = Fbank::new().frames(&x, first, Fbank::num_frames(x.len()));
++        let start = self.now();
++        if let Some(score) = self.front.turn(&self.m.asr, &x, self.lang)
++            .and_then(|(enc, te)| self.m.asr.head_on(&enc, te, self.lang).1)
++        {
++            let secs = self.now().zip(start).map_or(0.0, |(b, a)| b - a);
++            self.turn_score = Some(TurnScore { from, until, first, tail, score, secs });
++        }
++    }
++
++    fn turn_probability(&mut self, from: i64) -> (Option<f32>, f64) {
++        use crate::fbank::Fbank;
++        if let Some(pred) = self.turn_score.take() {
++            if from == pred.from && self.pos == pred.until {
++                let x = self.audio(from, self.pos);
++                let actual = Fbank::new().frames(x, pred.first, Fbank::num_frames(x.len()));
++                if actual.len() == pred.tail.len() && actual.iter().zip(&pred.tail).all(|(a, b)| a.to_bits() == b.to_bits()) {
++                    // Charge the work to the same refresh budget as a cache miss.
++                    return (Some(pred.score), pred.secs);
++                }
++            }
++        }
++        let mut front = core::mem::take(&mut self.front);
++        let output = front.turn(&self.m.asr, self.audio(from, self.pos), self.lang);
++        self.front = front;
++        (output.and_then(|(enc, te)| self.m.asr.head_on(&enc, te, self.lang).1), 0.0)
+     }
+
+     /// One 40 ms frame (the last one of the audio may be shorter; it is zero padded).
+@@ -550,6 +615,7 @@
+         // the re-decode hears the word's end (speech before that cancels it); a "no" is asked again at 0.48 s; or
+         // after 3 s of silence anyway (without the head: 1.6 s)
+         if voiced {
++            self.turn_score = None;
+             self.spoke = true;
+             self.eou = false;
+             self.unfinished = false;
+@@ -575,11 +641,12 @@
+                 if !end {
+                     let from = self.aud0.max(self.turn0).max(self.pos - eou_win);
+                     let t0 = if self.opt.low_cpu { self.now() } else { None };
+-                    let x = self.audio(from, self.pos);
+-                    if let Some(p) = self.m.eou(x, self.lang) {
++                    let (score, earlier) = self.turn_probability(from);
++                    if let Some(p) = score {
++                        let x = self.audio(from, self.pos);
+                         if self.opt.low_cpu {
+                             let secs = match (t0, self.now()) {
+-                                (Some(a), Some(b)) => b - a,
++                                (Some(a), Some(b)) => earlier + (b - a),
+                                 _ => x.len() as f64 / SR as f64 * self.opt.decode_rtf as f64,
+                             };
+                             self.gap += 3.0 * secs * SR as f64;
+@@ -618,5 +685,6 @@
+             self.redecode(false);
+         }
+         self.display();
++        self.predict_turn(&f);
+     }
+ }

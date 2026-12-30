@@ -13,12 +13,14 @@ Demo video: https://www.youtube.com/watch?v=v7172QO8z6c
 3. Start speaking - your words will be transcribed automatically
 4. Access the overlay URL (provided on the page) to display captions in OBS or other streaming software
 
+For on-device speech recognition, [open TinyASR](https://caption.ninja/?tinyasr) or select **TinyASR (on device)** in the toolbar after the first caption. Choose the spoken language and wait for **Listening**. The first use downloads a speech pack and voice detector from GitHub (about 34 MiB for English). Audio stays in the browser. Caption text still goes to the room relay.
+
 Prefer to run speech recognition or caption delivery yourself?
 [See the self-hosting options, workflow diagrams and capture screen](https://github.com/steveseguin/caption-local/blob/main/docs/SELF-HOSTING.md).
 
 ## How It Works
 
-CAPTION.Ninja leverages your browser's built-in speech recognition capabilities to perform real-time transcription:
+CAPTION.Ninja uses your browser's speech recognition when available. Browsers without built-in speech recognition start TinyASR automatically. If browser recognition keeps failing, select **Try TinyASR** to switch without leaving the room.
 
 1. Your browser captures audio from your default microphone (or virtual audio device)
 2. Browser-based speech recognition converts the audio to text
@@ -31,7 +33,7 @@ No separate app is required. Speech recognition is handled by your browser: it m
 
 Use **Google Chrome**, **Microsoft Edge**, or **Firefox 160+ on desktop** for microphone transcription. Allow microphone access when prompted. In Firefox, click **Continue** when asked to set up speech recognition and wait for the model download. Available speech recognition languages depend on the browser.
 
-[Firefox 160 introduced on-device speech recognition in 40 languages](https://www.firefox.com/en-US/firefox/160.0/releasenotes/). For microphone transcription in older Firefox versions, upgrade or use Chrome/Edge. Overlay pages do not require speech recognition and can also be viewed in older Firefox versions.
+[Firefox 160 introduced on-device speech recognition in 40 languages](https://www.firefox.com/en-US/firefox/160.0/releasenotes/). In older Firefox versions without built-in speech recognition, use TinyASR. Overlay pages do not require speech recognition.
 
 ## Setting Up for Streaming
 
@@ -85,13 +87,11 @@ CAPTION.Ninja offers multiple ways to translate content:
 
 ### Method 1: Dedicated Translation Page
 
-Use https://caption.ninja/translate for real-time translation capabilities:
-- Select source and target languages from the dropdown menus
-- Browser-based transcription + Mozilla's free translation service (17 languages)
-- Optional Google Cloud Translation integration for premium results (100+ languages)
-- Works with the same overlay system
+On the [translation page](https://caption.ninja/translate), choose **Speech**, **Translation**, **From** and **To**. Use the overlay link on that page to show translated captions.
 
-Free translation languages supported: Bulgarian (bg), Czech (cs), Dutch (nl), English (en), Estonian (et), German (de), French (fr), Icelandic (is), Italian (it), Norwegian Bokmål (nb), Norwegian Nynorsk (nn), Persian (fa), Polish (pl), Portuguese (pt), Russian (ru), Spanish (es), Ukrainian (uk)
+[TinyTranslate](https://caption.ninja/translate?tprovider=tinytranslate) translates directly between 82 languages. It downloads about 45 MiB from GitHub for the first pair and reuses the shared model when you switch languages. Choose **TinyASR (on device)** for local microphone input in 73 languages. The browser caches both models when site storage is available.
+
+Mozilla Bergamot is the default. It supports Bulgarian (bg), Catalan (ca, input only), Czech (cs), Dutch (nl), English (en), Estonian (et), German (de), French (fr), Icelandic (is), Italian (it), Norwegian Bokmål (nb), Norwegian Nynorsk (nn), Persian (fa), Polish (pl), Portuguese (pt), Russian (ru), Spanish (es) and Ukrainian (uk).
 
 ### Method 2: Multiple Language Outputs from Single Source
 
@@ -108,6 +108,7 @@ English Overlay: https://caption.ninja/overlay?room=abc123
 Spanish Overlay: https://caption.ninja/overlay?room=abc123&translate=es
 French Overlay: https://caption.ninja/overlay?room=abc123&translate=fr
 German Overlay: https://caption.ninja/overlay?room=abc123&translate=de
+Japanese Overlay: https://caption.ninja/overlay?room=abc123&translate=ja&tprovider=tinytranslate
 ```
 
 Benefits of this approach:
@@ -162,7 +163,7 @@ https://caption.ninja/overlay?room=abc123&translate=ja&tprovider=openai&tmodel=Y
 | `translate=XX` or `lang=XX` or `ln=XX` | Target translation language | `&translate=es` |
 | `fromlang=XX` | Override source language detection | `&fromlang=en` |
 | `googlekey=KEY` or `gkey=KEY` | Google Cloud Translation API key | `&googlekey=YOUR_KEY` |
-| `tprovider=google|openai|anthropic|ollama|local` | Select remote/local translation provider | `&tprovider=openai` |
+| `tprovider` | Choose tinytranslate, local (Bergamot), google, openai, anthropic or ollama | `&tprovider=tinytranslate` |
 | `tkey=KEY` or `translatekey=KEY` | API key for non-Google remote providers | `&tkey=YOUR_KEY` |
 | `turl=URL` | Custom API base URL for proxy/self-hosted providers | `&turl=http://127.0.0.1:11434/v1` |
 | `tmodel=MODEL` | Model ID for OpenAI-compatible, Anthropic or Ollama translation | `&tmodel=YOUR_MODEL` |

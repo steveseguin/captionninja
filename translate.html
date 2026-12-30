@@ -7,7 +7,7 @@
 	<!-- Primary Meta Tags -->
 	<title>CAPTION.Ninja - Free Real-Time Translation & Captions</title>
 	<meta name="title" content="CAPTION.Ninja - Free Real-Time Translation & Captions" />
-	<meta name="description" content="Free real-time speech translation for live streams. Translate captions into 17+ languages using local AI (Mozilla Bergamot) or 100+ languages with Google Cloud. Perfect for multilingual broadcasts." />
+	<meta name="description" content="Translate live captions in your browser with Mozilla Bergamot or TinyTranslate. Select TinyASR for on-device speech recognition." />
 	<meta name="keywords" content="translation, real-time translation, live translation, captions, subtitles, multilingual, OBS, streaming, speech to text, Mozilla Bergamot" />
 	<meta name="author" content="Steve Seguin" />
 	<meta name="robots" content="index, follow" />
@@ -17,7 +17,7 @@
 	<meta property="og:type" content="website" />
 	<meta property="og:url" content="https://caption.ninja/translate" />
 	<meta property="og:title" content="CAPTION.Ninja - Free Real-Time Translation" />
-	<meta property="og:description" content="Free real-time speech translation for live streams. Translate into 17+ languages locally or 100+ with Google Cloud." />
+	<meta property="og:description" content="Free live caption translation in your browser with Mozilla Bergamot or TinyTranslate." />
 	<meta property="og:image" content="https://caption.ninja/favicon.svg" />
 
 	<!-- Twitter -->
@@ -117,6 +117,7 @@
 		  display: inline-block;
 		  margin-right: 15px;
 		}
+		label[hidden] { display: none; }
 
 		textarea {
 		  width: 100%;
@@ -156,14 +157,30 @@
 		  }
 		  
 		  textarea {
-			width: calc(100% - 20px);
+			box-sizing: border-box;
+			width: 100%;
 		  }
 		  
-		  .output span {
+		  #shareLink { overflow-wrap: anywhere; }
+		  .output {
+			overflow-wrap: anywhere;
 			font-size: calc(var(--cc-font-size) * 0.8);
 		  }
 		}
 		
+		@media (max-width: 480px) {
+		  label:not([hidden]):has(> #speechEngine, > #translationEngine, > .lang-select) {
+			display: grid;
+			grid-template-columns: 6em minmax(0, 1fr);
+			align-items: center;
+			margin-right: 0;
+		  }
+		  #speechEngine, #translationEngine, .lang-select {
+			margin: 5px 0;
+			font-size: 14px;
+		  }
+		}
+
 		.github {
 			background-image: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAYAAACNiR0NAAAAAXNSR0IArs4c6QAAAd5JREFUOE+d1MurjlEUBvDfIZQZShEGmMhQiZGZlAlyK4eEAZHcyiVRyq1cUq5FwsD1MJGJiT/AzEzRcR8xMnGOW89pv9q9fScfe/J977o8e61nP2v16HzGYBWWYA4mlbBPeI5HuI9v7fSeDnircRqTh7msMX/ALtyr42rAEbiAzX8BaruTsx0/46gBL/0HWAMe0G01YNq8Xbz5PYuN2ISvCHc5oWEsruA69mJF8a0Mr6kwD/C64mw3zpSgCfjc6nE8vhRbAE+U/+8xI4DrcKNKOol9XfJ4CimgOb0BfIilxfIds/GyS8BZeIGRJf5BAN9gWjE8xcIuwZqwZ1hQPvoDOIBRxRCiN/wj4C30lpyBNmAmYNk/Aj7G4pIz2G75I6Y2Iu0CONwlZ2Ldcl+rqmjvWhdgCdmCi1Xs0KOsxc3C5WDhcw8uI9+dzugyVZFNw3/i1jTCfoVIJmo/VDiJeJ9gPX4U1CRHs4swrnXTO8xsZjlAd9GP+WU1zcPxckGde7WMZbvy5eirl8N5bMUxHMSvYdo9igMt3znsiK29vuLI1ojYU+2dwmWdnwv3V4YskozfUAGdFmzaz4KdgiM43KomNGTW32JnGd0/IZ0A48wrhpPMdFZ+feZievjqpILf7lRg3csIRqAAAAAASUVORK5CYII=");
 			background-color: #FFF !important;
@@ -244,8 +261,21 @@
 	<br /><br />
 	Please note that this app uses your default microphone as the audio input source. You sometimes can change the default audio source via the browser's setting, but you can also change it at your system level by changing the default recording device. You can also change audio sources by using a Virtual Audio Cable, <a href='https://www.vb-audio.com/Cable/'> such as this one.</a> Using it, it becomes possible to select other sources, including microphones, speakers, and other applications.
 	<br /><br />
-	The translation component is based on code from Mozilla <a href="https://github.com/mozilla/translate">https://github.com/mozilla/translate</a>. If your language is missing though, or you want better results, I have a version <a href='https://caption.ninja/translate_premium''>powered by Google Cloud Translation here</a>. Check out more options and details on <a href='https://github.com/steveseguin/captionninja'>GitHub</a>.
+	For more languages, try TinyTranslate or <a href='https://caption.ninja/translate_premium'>Google Cloud Translation</a>.
 	<br /><br />
+	<!-- &tinyasr selects on-device speech. &tprovider=tinytranslate selects direct local translation. -->
+	<label>Speech
+	  <select id="speechEngine">
+		<option value="browser">Browser speech</option>
+		<option value="tinyasr">TinyASR (on device)</option>
+	  </select>
+	</label>
+	<label>Translation
+	  <select id="translationEngine">
+		<option value="local">Mozilla Bergamot</option>
+		<option value="tinytranslate">TinyTranslate</option>
+	  </select>
+	</label>
 	<label>
 	  From
 	  <select id="lang-from" title="Set input language via the URL `&lang=en-US` option" name="from" class="lang-select"></select>
@@ -272,6 +302,8 @@
 	  </label>
 	  
 	 <button id="toggleTranscription" class="toggle-button">Pause Transcription</button>
+	 <span id="speechStatus" role="status"></span>
+	 <button id="tryTinyASR" class="toggle-button" hidden>Try TinyASR</button>
 	 <br />
 
 	 <!-- Interim Text Handling Options -->
@@ -458,7 +490,7 @@
 	
 <script src="security-utils.js"></script>
 <script src="ws-publisher.js"></script>
-<script src="text-rules.js"></script>
+<script src="text-rules.js?ver=36"></script>
 <script>
 (function (w) {
 	w.URLSearchParams = w.URLSearchParams || function (searchString) {
@@ -477,6 +509,76 @@
 })(window);
 
 var urlParams = new URLSearchParams(window.location.search);
+const browserSpeech = window.webkitSpeechRecognition || window.SpeechRecognition;
+let tinyASR = urlParams.has('tinyasr') || !browserSpeech;
+let tinyTranslate = urlParams.get('tprovider') === 'tinytranslate' && !urlParams.has('forcelocal');
+let TinyRecognition, tinyLanguages;
+const speechStatus = document.getElementById('speechStatus');
+const speechEngine = document.getElementById('speechEngine');
+const translationEngine = document.getElementById('translationEngine');
+speechEngine.value = tinyASR ? 'tinyasr' : 'browser';
+speechEngine.disabled = !browserSpeech;
+translationEngine.value = tinyTranslate ? 'tinytranslate' : 'local';
+const tryTinyASR = document.getElementById('tryTinyASR');
+let speechFailures = 0;
+let drainingSpeech = false;
+speechEngine.onchange = () => changeSpeechEngine(speechEngine.value === 'tinyasr');
+tryTinyASR.onclick = () => changeSpeechEngine(true);
+translationEngine.onchange = () => changeTranslationEngine(translationEngine.value === 'tinytranslate');
+
+function lockEngines(busy) {
+	speechEngine.disabled = busy || !browserSpeech;
+	langFrom.disabled = langTo.disabled = translationEngine.disabled = tryTinyASR.disabled = busy;
+}
+
+function updateSpeechOptions() {
+	document.getElementById('autoFinalInput').parentElement.hidden = tinyASR;
+	document.getElementById('autoSplitInput').parentElement.hidden = tinyASR;
+}
+
+async function changeSpeechEngine(useTiny) {
+	if (speechEngine.disabled || useTiny === tinyASR) return;
+	lockEngines(true);
+	speechStatus.textContent = useTiny ? 'Loading TinyASR...' : 'Switching...';
+	try {
+		const [speech, languages] = await Promise.all([import('./tiny/recognition.js'), import('./tiny/languages.js')]);
+		tinyLanguages = languages;
+		TinyRecognition = speech.TinyRecognition;
+		const next = useTiny ? new TinyRecognition() : new browserSpeech();
+		if (useTiny) await next.prepare(myLang);
+
+		drainingSpeech = true;
+		toggleButton.disabled = true;
+		cancelRecognitionRecovery();
+		clearTimeout(silenceTimer);
+		await speech.stopForSwitch(recognition);
+		clearTimeout(silenceTimer);
+		if (!tinyASR && pendingInterim) forceFinalization();
+		pendingInterim = '';
+		clearPendingInterimTranslation();
+		flushPendingFinalSource();
+		ends = speechFailures = 0;
+		tryTinyASR.hidden = true;
+		tinyASR = useTiny;
+		urlParams = speech.updateSpeechURL(tinyASR);
+		updateSpeechOptions();
+		if (modelRegistry) {
+			supportedFromCodes = languageLists(modelRegistry, tinyTranslate).from;
+			setLangs(langFrom, supportedFromCodes, langFrom.value, null);
+			if (!recognition && !currentModelPair) loadModel();
+		}
+		speechStatus.textContent = '';
+		setup(next);
+	} catch (error) {
+		speechStatus.textContent = 'Could not switch speech engines. ' + error.message;
+	} finally {
+		drainingSpeech = false;
+		speechEngine.value = tinyASR ? 'tinyasr' : 'browser';
+		lockEngines(false);
+		toggleButton.disabled = !recognition;
+	}
+}
+
 var textRulesConfig = (window.CaptionTextRules && window.CaptionTextRules.parseRulesFromUrlParams)
 	? window.CaptionTextRules.parseRulesFromUrlParams(urlParams)
 	: { replacements: [], restricted: [], matchMode: 'phonetic' };
@@ -502,6 +604,7 @@ const status = function(message) {
 }
 const langs = {
 	"bg": "Bulgarian",
+	"ca": "Catalan",
 	"cs": "Czech",
 	"nl": "Dutch",
 	"en": "English",
@@ -606,7 +709,14 @@ let lastInterimInputWords = [];
 let lastInterimInputAt = 0;
 let recentInterimWordsPerSecond = 0;
 
+let finishCurrentTranslation;
+function releaseTranslationSwitch() {
+	if (finishCurrentTranslation) finishCurrentTranslation();
+	finishCurrentTranslation = null;
+}
+
 function stopTranslationWorker() {
+	releaseTranslationSwitch();
 	clearTimeout(startupTimer);
 	clearTimeout(translationReplyTimer);
 	if (worker) {
@@ -632,11 +742,92 @@ function translationFailed(message) {
 	retryTranslation.hidden = false;
 }
 
+function makeTranslationWorker(tiny) {
+	return tiny ? new Worker('tiny/translate-worker.js', { type: 'module' }) : new Worker("worker.js?ver=35");
+}
+
+// Load the replacement in parallel with the live translator.
+function prepareTranslator(next, request, timeout) {
+	return new Promise((resolve, reject) => {
+		const timer = setTimeout(() => reject(new Error('Model loading timed out.')), timeout);
+		next.onerror = () => {
+			clearTimeout(timer);
+			reject(new Error('Could not start the translation worker.'));
+		};
+		next.onmessage = ({ data }) => {
+			clearTimeout(timer);
+			if (data[0] !== request[0] + '_reply' || !data[1] ||
+				(request[0] === 'load_model' && !/^Model successfully loaded/.test(data[1]))) {
+				reject(new Error('Could not load this translation model.'));
+			} else resolve(data);
+		};
+		next.postMessage(request);
+	});
+}
+
+async function changeTranslationEngine(useTiny) {
+	if (translationEngine.disabled || tinyTranslate === useTiny) return;
+	lockEngines(true);
+	let next;
+	try {
+		status('Loading translation model...');
+		if (useTiny && !tinyLanguages) tinyLanguages = await import('./tiny/languages.js');
+		next = makeTranslationWorker(useTiny);
+		const [, registry, revision] = await prepareTranslator(next, ['import'], translationImportTimeoutMs);
+		const lists = languageLists(registry, useTiny);
+		const from = langFrom.value || myLangCode;
+		const to = langTo.value || targetCode;
+		if (!lists.from[from] || !lists.to[to] || from === to) {
+			throw new Error('Choose a language pair supported by both engines before switching.');
+		}
+		const [, message] = await prepareTranslator(next, ['load_model', from, to], modelLoadTimeoutMs);
+		// Let the outstanding reply finish. Keep every queued final in place.
+		if (currentTranslationId) await new Promise(resolve => { finishCurrentTranslation = resolve; });
+		stopTranslationWorker();
+		worker = next;
+		next = null;
+		worker.onmessage = handleTranslationMessage;
+		worker.onerror = () => translationFailed('Translation worker failed.');
+		modelRegistry = registry;
+		version = revision;
+		tinyTranslate = useTiny;
+		supportedFromCodes = lists.from;
+		supportedToCodes = lists.to;
+		setLangs(langFrom, supportedFromCodes, from, null);
+		setLangs(langTo, supportedToCodes, to, from);
+		currentTo = to;
+		currentModelPair = from + to;
+		modelReady = true;
+		recoveringTranslation = false;
+		retryTranslation.hidden = translationQueueFull.hidden = true;
+		status(message);
+		if (!recognition) {
+			myLangCode = from;
+			setup();
+			toggleButton.disabled = !recognition;
+		}
+		processTranslationQueue();
+		const url = new URL(location.href);
+		if (tinyTranslate) {
+			url.searchParams.set('tprovider', 'tinytranslate');
+			url.searchParams.delete('forcelocal');
+		} else url.searchParams.delete('tprovider');
+		history.replaceState(history.state, '', url);
+		urlParams = url.searchParams;
+	} catch (error) {
+		if (next) next.terminate();
+		status(error.message);
+	} finally {
+		translationEngine.value = tinyTranslate ? 'tinytranslate' : 'local';
+		lockEngines(false);
+	}
+}
+
 function startTranslationWorker() {
 	retryTranslation.hidden = true;
 	status("Starting translation...");
 	try {
-		worker = new Worker("worker.js?ver=35");
+		worker = makeTranslationWorker(tinyTranslate);
 		worker.onmessage = handleTranslationMessage;
 		worker.onerror = () => translationFailed("Translation worker failed.");
 		startupTimer = setTimeout(() => translationFailed("Translation startup timed out."), translationImportTimeoutMs);
@@ -648,7 +839,14 @@ function startTranslationWorker() {
 
 retryTranslation.onclick = startTranslationWorker;
 
-if (window.Worker) {
+if (tinyASR || tinyTranslate) {
+	toggleButton.disabled = true;
+	Promise.all([import('./tiny/languages.js'), tinyASR && import('./tiny/recognition.js')]).then(([languages, speech]) => {
+		tinyLanguages = languages;
+		if (tinyASR) TinyRecognition = speech.TinyRecognition;
+		startTranslationWorker();
+	}).catch(() => status('Could not load the local models. Reload the page to retry.'));
+} else if (window.Worker) {
 	startTranslationWorker();
 } else {
 	status("Local translation unavailable. Try a newer browser.");
@@ -1023,6 +1221,7 @@ function handleTranslationMessage(e) {
 		}
 
 		currentTranslationId = 0;
+		releaseTranslationSwitch();
 		setTimeout(processTranslationQueue, 0);
 		if (useSpeechModeV2 && pendingInterimTranslationText) {
 			schedulePendingInterimTranslation(0);
@@ -1126,6 +1325,7 @@ const isSupported = (lngFrom, lngTo) => {
 const loadModel = (restarting = false) => {
 	const lngFrom = langFrom.value;
 	const lngTo = langTo.value;
+	if (tinyASR && !supportedFromCodes[lngFrom]) return;
 	if (lngFrom !== lngTo) {
 		if (!isSupported(lngFrom, lngTo)) {
 			status("Language pair is not supported");
@@ -1176,6 +1376,11 @@ const findFirstSupportedTo = () => {
 	return Object.entries(supportedToCodes).find(([code, ]) => code !== langFrom.value)[0]
 }
 langFrom.addEventListener("change", e => {
+	if (tinyASR && !supportedFromCodes[langFrom.value]) return;
+	if ((tinyASR || tinyTranslate) && currentTo === langFrom.value) {
+		currentTo = langFrom.value === 'en' ? 'de' : 'en';
+		updateURL('translate=' + currentTo, true);
+	}
 	const setToCode = (currentTo !== langFrom.value) ?
 		currentTo :
 		findFirstSupportedTo();
@@ -1195,7 +1400,21 @@ langFrom.addEventListener("change", e => {
 		}
 	}
 
-	recognition.stop();
+	if (tinyASR && !recognition) {
+		// First supported choice after opening a translation-only language.
+		setLangs(langFrom, supportedFromCodes, myLang, null);
+		speechStatus.textContent = '';
+		setup();
+		toggleButton.disabled = !recognition;
+	} else if (tinyASR) {
+		// As with the translation queue, discard the old pair's open sentence.
+		recognition.abort();
+		clearPendingFinalTimer();
+		pendingInterim = pendingFinalSource = last_transcription = second_transcription = "";
+		if (!isPaused) recognition.start();
+	} else if (recognition) {
+		recognition.stop();
+	}
 	setLangs(langTo, supportedToCodes, setToCode, langFrom.value);
 	loadModel();
 });
@@ -1209,35 +1428,77 @@ const setLangs = (selector, langsToSet, value, exlcude) => {
 	selector.innerHTML = "";
 	for (const [code, type] of Object.entries(langsToSet)) {
 		if (code === exlcude) continue;
-		let name = langs[code];
+		let name = tinyTranslate ? modelRegistry[code] : langs[code];
 		if (type === "dev") name += " (Beta)";
 		selector.innerHTML += "<option value='" + code + "'>" + name + "</option>";
 	}
 	selector.value = value;
 }
 
-function init() {
-	supportedFromCodes["en"] = "prod";
-	supportedToCodes["en"] = "prod";
-	for (const [langPair, value] of Object.entries(modelRegistry)) {
-		const firstLang = langPair.substring(0, 2);
-		const secondLang = langPair.substring(2, 4);
-		if (firstLang !== "en") supportedFromCodes[firstLang] = value.model.modelType;
-		if (secondLang !== "en") supportedToCodes[secondLang] = value.model.modelType;
+function languageLists(registry, useTinyTranslate, localSpeech = tinyASR) {
+	const from = {}, to = {};
+	if (useTinyTranslate) {
+		for (const code of Object.keys(registry).sort((a, b) => registry[a].localeCompare(registry[b]))) {
+			from[code] = to[code] = "prod";
+		}
+	} else {
+		from.en = to.en = "prod";
+		for (const [pair, value] of Object.entries(registry)) {
+			if (!pair.startsWith('en')) from[pair.slice(0, 2)] = value.model.modelType;
+			if (!pair.endsWith('en')) to[pair.slice(2, 4)] = value.model.modelType;
+		}
 	}
+	if (localSpeech) {
+		for (const code of Object.keys(from)) {
+			if (!tinyLanguages.speechCodes.includes(tinyLanguages.baseCode(code))) delete from[code];
+		}
+	}
+	return { from, to };
+}
+
+function init() {
+	({ from: supportedFromCodes, to: supportedToCodes } = languageLists(modelRegistry, tinyTranslate));
+	if (tinyTranslate) targetCode = tinyLanguages.baseCode(targetCode);
 	let setFromCode = "en";
 	if (myLang) {
-		myLangCode = myLang.split("-")[0];
+		myLangCode = tinyTranslate || tinyASR ? tinyLanguages.baseCode(myLang) : myLang.split("-")[0];
 		if (myLangCode in supportedFromCodes) {
 			console.log("guessing input language is", myLangCode);
 			setFromCode = myLangCode;
 		}
 	}
+	// A valid translation pair can lack a TinyASR microphone model. Keep
+	// the requested pair intact until the user chooses how to capture it.
+	const missingSpeech = tinyASR && myLangCode && !supportedFromCodes[myLangCode] &&
+		languageLists(modelRegistry, tinyTranslate, false).from[myLangCode];
+	if (missingSpeech) setFromCode = myLangCode;
 	setLangs(langFrom, supportedFromCodes, setFromCode, null);
-	const setToCode = targetCode;
+	let setToCode = targetCode;
+	if ((tinyASR || tinyTranslate) && (!supportedToCodes[setToCode] || setToCode === setFromCode)) {
+		setToCode = setFromCode === 'en' ? 'de' : 'en';
+		updateURL('translate=' + setToCode, true);
+	}
 	setLangs(langTo, supportedToCodes, setToCode, setFromCode);
 	currentTo = setToCode;
+	if (missingSpeech) {
+		const name = tinyLanguages.languageName(myLangCode);
+		const option = new Option(name, myLangCode, false, true);
+		option.disabled = true;
+		langFrom.add(option);
+		speechStatus.textContent = 'TinyASR cannot recognize ' + name + '. ' +
+			(browserSpeech ? 'Choose browser speech or another input language.' : 'Choose another input language.');
+		status('');
+		return;
+	}
 	loadModel();
+	if ((tinyASR || tinyTranslate) && !recognition) {
+		if (myLangCode !== setFromCode) {
+			myLang = myLangCode = setFromCode;
+			updateURL('lang=' + myLang, true);
+		}
+		setup();
+		toggleButton.disabled = !recognition;
+	}
 }
 
 function updateURL(param, force = false) {
@@ -1375,26 +1636,6 @@ function truncateInterim(text) {
 	}
 
 	return text;
-}
-
-// Extract complete sentences for auto-split
-function extractCompleteSentences(text) {
-	const sentenceEndPattern = /([^.!?]*[.!?]+)\s+/g;
-	const matches = [];
-	let lastIndex = 0;
-	let match;
-
-	while ((match = sentenceEndPattern.exec(text)) !== null) {
-		matches.push(match[1].trim());
-		lastIndex = match.index + match[0].length;
-	}
-
-	const remaining = text.slice(lastIndex).trim();
-
-	return {
-		complete: matches,
-		remaining: remaining
-	};
 }
 
 var wsPublisher = null;
@@ -1673,7 +1914,7 @@ if (urlParams.has("finaldebounce")) {
 }
 var pendingFinalSource = "";
 var pendingFinalTimer = null;
-setup();
+if (!tinyASR && !tinyTranslate) setup();
 var ends = 0;
 var sanitize = function(string) {
 	var temp = document.createElement('div');
@@ -1854,7 +2095,7 @@ function scheduleRecognitionRecovery(delayMs, rebuildRecognizer = false) {
 
 // Rebuild recognition if no results arrive for a while, since it can stall without reporting an error
 setInterval(function() {
-	if (!recognitionStallMs || !lastRecognitionResultAt || isPaused || ends > 3 || !recognition || recognitionRecoveryTimer) {
+	if (drainingSpeech || tinyASR || !recognitionStallMs || !lastRecognitionResultAt || isPaused || ends > 3 || !recognition || recognitionRecoveryTimer) {
 		return;
 	}
 	if (Date.now() - lastRecognitionResultAt < recognitionStallMs) {
@@ -1863,6 +2104,7 @@ setInterval(function() {
 	console.warn("No speech results for " + Math.round(recognitionStallMs / 1000) + "s; restarting speech recognition");
 	lastRecognitionResultAt = 0;
 	lastRecognitionError = "stalled";
+	if (++speechFailures >= 2) tryTinyASR.hidden = false;
 	// Rebuild anyway if the stalled recognizer never reports that it ended
 	scheduleRecognitionRecovery(3000, true);
 	try {
@@ -1872,12 +2114,17 @@ setInterval(function() {
 	}
 }, 1000);
 
-function setup() {
-	const SpeechRecognition = window.webkitSpeechRecognition || window.SpeechRecognition;
+function setup(next) {
+	const SpeechRecognition = tinyASR ? TinyRecognition : browserSpeech;
 	if (SpeechRecognition) {
 		lastRecognitionError = "";
-		recognition = new SpeechRecognition();
-		if (myLang && myLangCode) {
+		recognition = next || new SpeechRecognition();
+		if (tinyASR) {
+			recognition.onstatus = text => {
+				if (text || !speechStatus.textContent.startsWith('TinyASR:')) speechStatus.textContent = text;
+			};
+			recognition.lang = myLang;
+		} else if (myLang && myLangCode) {
 			if (myLang.split("-")[0] == myLangCode) {
 				recognition.lang = myLang;
 			} else {
@@ -1890,23 +2137,44 @@ function setup() {
 		}
 		recognition.continuous = true;
 		recognition.interimResults = true;
+		let splitState = {};
 		recognition.onstart = function() {
+			splitState = {};
+			this.ended = false;
 			lastRecognitionError = "";
 			lastRecognitionResultAt = isPaused ? 0 : Date.now();
 			console.log("started transcription");
-			setTimeout(function() {
-				ends = 0;
+			setTimeout(() => {
+				if (this === recognition) ends = 0;
 			}, 2000);
 		};
 		recognition.onerror = function(event) {
+			if (this !== recognition || drainingSpeech) return;
 			console.error(event);
+			if (tinyASR) {
+				isPaused = true;
+				toggleButton.textContent = 'Resume Transcription';
+				toggleButton.classList.add('paused');
+				speechStatus.textContent = 'TinyASR: ' + event.message;
+				return;
+			}
+			if (['network', 'service-not-allowed', 'language-not-supported'].includes(event.error) && ++speechFailures >= 2) {
+				tryTinyASR.hidden = false;
+			}
 			if (useSpeechModeV2 && event && event.error === "network" && lastRecognitionError !== "stalled") {
 				lastRecognitionError = "network";
 			}
 		};
 		recognition.onend = function(e) {
+			if (this !== recognition) return;
+			this.ended = true;
 			lastRecognitionResultAt = 0;
 			cancelRecognitionRecovery();
+			if (tinyASR) {
+				pendingInterim = "";
+				flushPendingFinalSource();
+				return;
+			}
 			if (isPaused) {
 				return;
 			}
@@ -1921,7 +2189,7 @@ function setup() {
 			const rebuildReason = lastRecognitionError;
 			const shouldRebuildRecognizer = (useSpeechModeV2 && rebuildReason === "network") || rebuildReason === "stalled";
 			if (ends > 3) {
-				alert("WARNING: Cannot enable transcription service...");
+				tryTinyASR.hidden = false;
 			} else {
 				if (shouldRebuildRecognizer) {
 					console.log("Rebuilding speech recognition after " + (rebuildReason === "stalled" ? "no results" : "network error"));
@@ -1954,27 +2222,20 @@ function setup() {
 		}
 
 		function processInterimTranscript(interimText) {
-			let textToProcess = interimText;
-
-			if (autoSplit) {
-				const { complete, remaining } = extractCompleteSentences(textToProcess);
-
-				for (const sentence of complete) {
-					processFinalTranscript(sentence);
-				}
-
-				textToProcess = remaining;
-			}
-
-			textToProcess = truncateInterim(textToProcess);
+			let textToProcess = truncateInterim(interimText);
 			trackInterimInputRate(textToProcess);
-			textToProcess = maybePromoteInterimPrefix(textToProcess, processFinalTranscript);
+			if (!tinyASR) textToProcess = maybePromoteInterimPrefix(textToProcess, processFinalTranscript);
 
 			if (textToProcess) {
 				pendingInterim = textToProcess;
-				if (autoFinalMs > 0) {
+				if (!tinyASR && !drainingSpeech && autoFinalMs > 0) {
 					if (silenceTimer) clearTimeout(silenceTimer);
-					silenceTimer = setTimeout(forceFinalization, autoFinalMs);
+					silenceTimer = setTimeout(() => {
+						if (autoSplit && textToProcess === interimText && pendingInterim === textToProcess) {
+							splitState.prefix = (splitState.prefix + ' ' + textToProcess).trim();
+						}
+						forceFinalization();
+					}, autoFinalMs);
 				}
 
 				let display_text = transcript + (transcript ? ' ' : '') + textToProcess;
@@ -2013,6 +2274,7 @@ function setup() {
 
 		// Replace the entire recognition.onresult handler with this
 		recognition.onresult = function(event) {
+		  if (this !== recognition) return;
 		  counter += 1;
 		  if (lastRecognitionResultAt) {
 			lastRecognitionResultAt = Date.now();
@@ -2028,6 +2290,16 @@ function setup() {
 		  if (warningElement) {
 			warningElement.style.animation = 'fadeOut 0.3s ease-out';
 			setTimeout(() => warningElement.remove(), 300);
+		  }
+
+		  if (!tinyASR && (autoSplit || splitState.prefix) && window.CaptionTextRules && CaptionTextRules.splitSpeechResults) {
+		    const split = CaptionTextRules.splitSpeechResults(event, sanitize, splitState, autoSplit);
+		    speechFailures = 0;
+		    tryTinyASR.hidden = true;
+		    processFinalTranscript(split.finals.join(' ').trim());
+		    for (const sentence of split.complete) processFinalTranscript(sentence);
+		    processInterimTranscript(split.remaining);
+		    return;
 		  }
 
 		  // Track what's being processed in this batch
@@ -2050,6 +2322,8 @@ function setup() {
 			return;
 		  }
 
+		  speechFailures = 0;
+		  tryTinyASR.hidden = true;
 		  if (useSpeechModeV2) {
 			let currentBatchFinal = '';
 			let currentBatchInterim = '';
@@ -2110,6 +2384,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	const maxWordsInput = document.getElementById('maxWordsInput');
 	const maxCharsInput = document.getElementById('maxCharsInput');
 	const legacySpeechModeInput = document.getElementById('legacySpeechMode');
+	updateSpeechOptions();
 
 	if (autoFinalMs > 0) autoFinalInput.value = autoFinalMs;
 	if (autoSplit) autoSplitInput.checked = true;

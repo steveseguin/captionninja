@@ -182,7 +182,7 @@
     </div>
 
     <div class="info-box">
-        <strong>Quick Start:</strong> Caption.Ninja offers multiple ways to translate captions in real-time. Choose between free local translation (17 languages) or premium remote APIs (Google/OpenAI-compatible/Anthropic).
+        Open the <a href="/translate">translation page</a>, choose a translator and select your spoken and target languages. Use the overlay link to display the translation.
     </div>
 
     <h2>Translation Methods Overview</h2>
@@ -194,7 +194,6 @@
                 <th>Method</th>
                 <th>Languages</th>
                 <th>Cost</th>
-                <th>Quality</th>
                 <th>Setup Required</th>
                 <th>Best For</th>
             </tr>
@@ -204,15 +203,20 @@
                 <td><strong>Local Translation</strong><br>(Mozilla Bergamot)</td>
                 <td>17 languages</td>
                 <td>Free</td>
-                <td>Good</td>
                 <td>None</td>
                 <td>Personal use, privacy-focused</td>
+            </tr>
+            <tr>
+                <td><strong>TinyTranslate</strong></td>
+                <td>82 languages</td>
+                <td>Free</td>
+                <td>First pair downloads about 45 MiB</td>
+                <td>Direct local translation between languages</td>
             </tr>
             <tr>
                 <td><strong>Google Cloud Translation</strong></td>
                 <td>100+ languages</td>
                 <td>Pay-per-use</td>
-                <td>Excellent</td>
                 <td>API Key required</td>
                 <td>Professional, multi-language</td>
             </tr>
@@ -224,13 +228,13 @@
     
     <div class="method-card">
         <h3>Free Local Translation</h3>
-        <p>Add translation directly to any overlay URL using Mozilla's Bergamot translation engine.</p>
+        <p>Add <code>&amp;translate=es</code> to an overlay for Spanish with Mozilla Bergamot.</p>
         
         <div class="example-box">
             overlay.html?room=yourRoomID&translate=es
         </div>
         
-        <h4>Supported Languages:</h4>
+        <h4>Bergamot languages</h4>
         <div class="language-list">
             <code>bg</code> (Bulgarian), <code>cs</code> (Czech), <code>nl</code> (Dutch), <code>en</code> (English), 
             <code>et</code> (Estonian), <code>de</code> (German), <code>fr</code> (French), <code>is</code> (Icelandic), 
@@ -239,12 +243,16 @@
             <code>es</code> (Spanish), <code>uk</code> (Ukrainian)
         </div>
         
+        <p>For TinyTranslate, choose <strong>Local (TinyTranslate)</strong> in <strong>Customize Overlay</strong> or add <code>&amp;tprovider=tinytranslate</code>. This example translates German captions into Japanese.</p>
+        <div class="example-box">
+            overlay.html?room=yourRoomID&amp;fromlang=de&amp;translate=ja&amp;tprovider=tinytranslate
+        </div>
         <h4>URL Parameters:</h4>
         <ul>
             <li><code>translate=XX</code> - Target language code</li>
             <li><code>lang=XX</code> - Alternative parameter (same as translate)</li>
             <li><code>ln=XX</code> - Alternative parameter (same as translate)</li>
-            <li><code>fromlang=XX</code> - Override source language detection (default: auto-detect)</li>
+            <li><code>fromlang=XX</code> - Set the source language when captions omit it. Local translation defaults to English.</li>
         </ul>
     </div>
 
@@ -286,7 +294,7 @@
 
         <h4>Additional Parameters:</h4>
         <ul>
-            <li><code>tprovider=google|openai|anthropic|ollama|local</code> - Select translation provider</li>
+            <li><code>tprovider=google|openai|anthropic|ollama|local|tinytranslate</code> - Select translation provider</li>
             <li><code>turl=URL</code> - Custom API base URL (for proxy/self-hosted endpoints)</li>
             <li><code>tmodel=MODEL</code> - Model id (for OpenAI-compatible/Anthropic providers)</li>
             <li><code>tkey=KEY</code> or <code>translatekey=KEY</code> - API key for remote provider</li>
@@ -325,18 +333,17 @@
     <h2>Method 3: Free Translation Page</h2>
     
     <div class="method-card">
-        <p>The <a href="/translate">free translation page</a> uses local Mozilla Bergamot models.</p>
+        <p>Choose Mozilla Bergamot or TinyTranslate on the <a href="/translate">free translation page</a>. To keep microphone audio on your device too, select <strong>TinyASR (on device)</strong> under <strong>Speech</strong>. Wait for <strong>Listening</strong> before speaking. The translated captions still go through the room relay.</p>
         
         <h4>Features:</h4>
         <ul>
             <li>No API key required</li>
             <li>Privacy-focused (translation happens locally)</li>
-            <li>Limited to 17 languages</li>
             <li>Language packs download on demand and are cached in your browser for later use</li>
         </ul>
         
         <div class="warning-box">
-            <strong>Note:</strong> First-time use requires a language pack download (size varies by language). Keep the browser's site data to reuse downloaded packs. Translations between two non-English languages use two packs.
+            Keep the browser's site data to reuse downloaded packs. Bergamot can use two packs to translate through English. TinyTranslate shares a core model across language pairs.
         </div>
     </div>
 
@@ -396,7 +403,7 @@
             <li><code>togglelang=XX,YY</code> - Comma-separated list of languages to cycle through</li>
             <li>Click the toggle button or press <strong>Ctrl+L</strong> to switch languages</li>
             <li>The overlay automatically adapts when the source language changes</li>
-            <li>Works with free local translation (Bergamot)</li>
+            <li>Works with Bergamot and TinyTranslate</li>
         </ul>
         <p><strong>Workflow:</strong></p>
         <ol>
@@ -427,7 +434,7 @@
         </ul>
         
         <div class="info-box">
-            <strong>Note:</strong> Auto-detect only works with remote providers. The free local translation (Bergamot) requires you to specify the source language manually using the toggle feature.
+            Auto-detect requires a remote provider. For local translation, select the spoken language on the capture page.
         </div>
     </div>
 

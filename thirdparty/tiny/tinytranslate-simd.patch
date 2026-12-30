@@ -1,0 +1,265 @@
+diff --git a/src/kernels.rs b/src/kernels.rs
+--- a/src/kernels.rs
++++ b/src/kernels.rs
+@@ -6802,6 +6802,26 @@
+ mod wasm_simd {
+     use core::arch::wasm32::*;
+
++    std::thread_local! {
++        // Early WebKit SIMD builds expose the dot instruction but can
++        // return incorrect lane sums. Test it once with nonconstant inputs.
++        static DOT_OK: bool = {
++            use core::arch::wasm32::*;
++            let a = core::hint::black_box(i16x8(3, -4, 5, 2, -6, -8, 11, 7));
++            let b = core::hint::black_box(i16x8(-1, 2, 3, 4, 5, -6, -7, 8));
++            let v = i32x4_dot_i16x8(a, b);
++            i32x4_all_true(i32x4_eq(v, i32x4(-11, 23, 18, -21)))
++        };
++    }
++
++    #[inline(always)]
++    fn dot<const NATIVE: bool>(a: v128, b: v128) -> v128 {
++        if NATIVE { return i32x4_dot_i16x8(a, b); }
++        let lo = i32x4_extmul_low_i16x8(a, b);
++        let hi = i32x4_extmul_high_i16x8(a, b);
++        i32x4_add(i32x4_shuffle::<0, 2, 4, 6>(lo, hi), i32x4_shuffle::<1, 3, 5, 7>(lo, hi))
++    }
++
+     #[inline(always)]
+     fn fmadd(a: v128, b: v128, c: v128) -> v128 {
+         #[cfg(target_feature = "relaxed-simd")]
+@@ -7073,6 +7093,28 @@
+         out: *mut f32,
+         stride: usize,
+     ) {
++        if DOT_OK.with(|ok| *ok) {
++            panel4_impl::<true>(q, sa, rows, w, sw, smul, k, ng, g, out, stride);
++        } else {
++            panel4_impl::<false>(q, sa, rows, w, sw, smul, k, ng, g, out, stride);
++        }
++    }
++
++    #[cfg(not(target_feature = "relaxed-simd"))]
++    #[allow(clippy::too_many_arguments)]
++    unsafe fn panel4_impl<const NATIVE: bool>(
++        q: *const i8,
++        sa: *const f32,
++        rows: usize,
++        w: *const u8,
++        sw: *const u16,
++        smul: f32,
++        k: usize,
++        ng: usize,
++        g: usize,
++        out: *mut f32,
++        stride: usize,
++    ) {
+         let mhi = i8x16_splat(0xF0u8 as i8);
+         let mut r = 0usize;
+         while r + 4 <= rows {
+@@ -7100,23 +7142,23 @@
+
+                         let x0l = i16x8_extend_low_i8x16(v128_load32_splat(qp0.add(kk) as *const u32));
+                         let x0h = i16x8_extend_low_i8x16(v128_load32_splat(qp0.add(kk + 4) as *const u32));
+-                        a0_01 = i32x4_add(a0_01, i32x4_add(i32x4_dot_i16x8(x0l, wl_lo), i32x4_dot_i16x8(x0h, wh_lo)));
+-                        a0_23 = i32x4_add(a0_23, i32x4_add(i32x4_dot_i16x8(x0l, wl_hi), i32x4_dot_i16x8(x0h, wh_hi)));
++                        a0_01 = i32x4_add(a0_01, i32x4_add(dot::<NATIVE>(x0l, wl_lo), dot::<NATIVE>(x0h, wh_lo)));
++                        a0_23 = i32x4_add(a0_23, i32x4_add(dot::<NATIVE>(x0l, wl_hi), dot::<NATIVE>(x0h, wh_hi)));
+
+                         let x1l = i16x8_extend_low_i8x16(v128_load32_splat(qp1.add(kk) as *const u32));
+                         let x1h = i16x8_extend_low_i8x16(v128_load32_splat(qp1.add(kk + 4) as *const u32));
+-                        a1_01 = i32x4_add(a1_01, i32x4_add(i32x4_dot_i16x8(x1l, wl_lo), i32x4_dot_i16x8(x1h, wh_lo)));
+-                        a1_23 = i32x4_add(a1_23, i32x4_add(i32x4_dot_i16x8(x1l, wl_hi), i32x4_dot_i16x8(x1h, wh_hi)));
++                        a1_01 = i32x4_add(a1_01, i32x4_add(dot::<NATIVE>(x1l, wl_lo), dot::<NATIVE>(x1h, wh_lo)));
++                        a1_23 = i32x4_add(a1_23, i32x4_add(dot::<NATIVE>(x1l, wl_hi), dot::<NATIVE>(x1h, wh_hi)));
+
+                         let x2l = i16x8_extend_low_i8x16(v128_load32_splat(qp2.add(kk) as *const u32));
+                         let x2h = i16x8_extend_low_i8x16(v128_load32_splat(qp2.add(kk + 4) as *const u32));
+-                        a2_01 = i32x4_add(a2_01, i32x4_add(i32x4_dot_i16x8(x2l, wl_lo), i32x4_dot_i16x8(x2h, wh_lo)));
+-                        a2_23 = i32x4_add(a2_23, i32x4_add(i32x4_dot_i16x8(x2l, wl_hi), i32x4_dot_i16x8(x2h, wh_hi)));
++                        a2_01 = i32x4_add(a2_01, i32x4_add(dot::<NATIVE>(x2l, wl_lo), dot::<NATIVE>(x2h, wh_lo)));
++                        a2_23 = i32x4_add(a2_23, i32x4_add(dot::<NATIVE>(x2l, wl_hi), dot::<NATIVE>(x2h, wh_hi)));
+
+                         let x3l = i16x8_extend_low_i8x16(v128_load32_splat(qp3.add(kk) as *const u32));
+                         let x3h = i16x8_extend_low_i8x16(v128_load32_splat(qp3.add(kk + 4) as *const u32));
+-                        a3_01 = i32x4_add(a3_01, i32x4_add(i32x4_dot_i16x8(x3l, wl_lo), i32x4_dot_i16x8(x3h, wh_lo)));
+-                        a3_23 = i32x4_add(a3_23, i32x4_add(i32x4_dot_i16x8(x3l, wl_hi), i32x4_dot_i16x8(x3h, wh_hi)));
++                        a3_01 = i32x4_add(a3_01, i32x4_add(dot::<NATIVE>(x3l, wl_lo), dot::<NATIVE>(x3h, wh_lo)));
++                        a3_23 = i32x4_add(a3_23, i32x4_add(dot::<NATIVE>(x3l, wl_hi), dot::<NATIVE>(x3h, wh_hi)));
+                         kk += 8;
+                     }
+                     let swv = f16x4_to_f32x4(sw.add(c * 8 + s_off));
+@@ -7162,16 +7204,16 @@
+                     let w1h_hi = i16x8_extend_high_i8x16(w1h);
+                     let x0l = i16x8_extend_low_i8x16(v128_load32_splat(qp0.add(kk) as *const u32));
+                     let x0h = i16x8_extend_low_i8x16(v128_load32_splat(qp0.add(kk + 4) as *const u32));
+-                    a0_01 = i32x4_add(a0_01, i32x4_add(i32x4_dot_i16x8(x0l, w0l_lo), i32x4_dot_i16x8(x0h, w0h_lo)));
+-                    a0_23 = i32x4_add(a0_23, i32x4_add(i32x4_dot_i16x8(x0l, w0l_hi), i32x4_dot_i16x8(x0h, w0h_hi)));
+-                    a0_45 = i32x4_add(a0_45, i32x4_add(i32x4_dot_i16x8(x0l, w1l_lo), i32x4_dot_i16x8(x0h, w1h_lo)));
+-                    a0_67 = i32x4_add(a0_67, i32x4_add(i32x4_dot_i16x8(x0l, w1l_hi), i32x4_dot_i16x8(x0h, w1h_hi)));
++                    a0_01 = i32x4_add(a0_01, i32x4_add(dot::<NATIVE>(x0l, w0l_lo), dot::<NATIVE>(x0h, w0h_lo)));
++                    a0_23 = i32x4_add(a0_23, i32x4_add(dot::<NATIVE>(x0l, w0l_hi), dot::<NATIVE>(x0h, w0h_hi)));
++                    a0_45 = i32x4_add(a0_45, i32x4_add(dot::<NATIVE>(x0l, w1l_lo), dot::<NATIVE>(x0h, w1h_lo)));
++                    a0_67 = i32x4_add(a0_67, i32x4_add(dot::<NATIVE>(x0l, w1l_hi), dot::<NATIVE>(x0h, w1h_hi)));
+                     let x1l = i16x8_extend_low_i8x16(v128_load32_splat(qp1.add(kk) as *const u32));
+                     let x1h = i16x8_extend_low_i8x16(v128_load32_splat(qp1.add(kk + 4) as *const u32));
+-                    a1_01 = i32x4_add(a1_01, i32x4_add(i32x4_dot_i16x8(x1l, w0l_lo), i32x4_dot_i16x8(x1h, w0h_lo)));
+-                    a1_23 = i32x4_add(a1_23, i32x4_add(i32x4_dot_i16x8(x1l, w0l_hi), i32x4_dot_i16x8(x1h, w0h_hi)));
+-                    a1_45 = i32x4_add(a1_45, i32x4_add(i32x4_dot_i16x8(x1l, w1l_lo), i32x4_dot_i16x8(x1h, w1h_lo)));
+-                    a1_67 = i32x4_add(a1_67, i32x4_add(i32x4_dot_i16x8(x1l, w1l_hi), i32x4_dot_i16x8(x1h, w1h_hi)));
++                    a1_01 = i32x4_add(a1_01, i32x4_add(dot::<NATIVE>(x1l, w0l_lo), dot::<NATIVE>(x1h, w0h_lo)));
++                    a1_23 = i32x4_add(a1_23, i32x4_add(dot::<NATIVE>(x1l, w0l_hi), dot::<NATIVE>(x1h, w0h_hi)));
++                    a1_45 = i32x4_add(a1_45, i32x4_add(dot::<NATIVE>(x1l, w1l_lo), dot::<NATIVE>(x1h, w1h_lo)));
++                    a1_67 = i32x4_add(a1_67, i32x4_add(dot::<NATIVE>(x1l, w1l_hi), dot::<NATIVE>(x1h, w1h_hi)));
+                     kk += 8;
+                 }
+                 let sw0 = f16x4_to_f32x4(sw.add(c * 8));
+@@ -7208,10 +7250,10 @@
+                     let w1h = v128_and(vec1, mhi);
+                     let x0l = i16x8_extend_low_i8x16(v128_load32_splat(qp0.add(kk) as *const u32));
+                     let x0h = i16x8_extend_low_i8x16(v128_load32_splat(qp0.add(kk + 4) as *const u32));
+-                    a0_01 = i32x4_add(a0_01, i32x4_add(i32x4_dot_i16x8(x0l, i16x8_extend_low_i8x16(w0l)), i32x4_dot_i16x8(x0h, i16x8_extend_low_i8x16(w0h))));
+-                    a0_23 = i32x4_add(a0_23, i32x4_add(i32x4_dot_i16x8(x0l, i16x8_extend_high_i8x16(w0l)), i32x4_dot_i16x8(x0h, i16x8_extend_high_i8x16(w0h))));
+-                    a0_45 = i32x4_add(a0_45, i32x4_add(i32x4_dot_i16x8(x0l, i16x8_extend_low_i8x16(w1l)), i32x4_dot_i16x8(x0h, i16x8_extend_low_i8x16(w1h))));
+-                    a0_67 = i32x4_add(a0_67, i32x4_add(i32x4_dot_i16x8(x0l, i16x8_extend_high_i8x16(w1l)), i32x4_dot_i16x8(x0h, i16x8_extend_high_i8x16(w1h))));
++                    a0_01 = i32x4_add(a0_01, i32x4_add(dot::<NATIVE>(x0l, i16x8_extend_low_i8x16(w0l)), dot::<NATIVE>(x0h, i16x8_extend_low_i8x16(w0h))));
++                    a0_23 = i32x4_add(a0_23, i32x4_add(dot::<NATIVE>(x0l, i16x8_extend_high_i8x16(w0l)), dot::<NATIVE>(x0h, i16x8_extend_high_i8x16(w0h))));
++                    a0_45 = i32x4_add(a0_45, i32x4_add(dot::<NATIVE>(x0l, i16x8_extend_low_i8x16(w1l)), dot::<NATIVE>(x0h, i16x8_extend_low_i8x16(w1h))));
++                    a0_67 = i32x4_add(a0_67, i32x4_add(dot::<NATIVE>(x0l, i16x8_extend_high_i8x16(w1l)), dot::<NATIVE>(x0h, i16x8_extend_high_i8x16(w1h))));
+                     kk += 8;
+                 }
+                 let sw0 = f16x4_to_f32x4(sw.add(c * 8));
+@@ -7493,6 +7535,30 @@
+         out: *mut f32,
+         stride: usize,
+     ) {
++        if DOT_OK.with(|ok| *ok) {
++            panel2_impl::<true>(q, sa, rows, w, sw, lut_i8, lut_i8_hi, smul, k, ng, g, out, stride);
++        } else {
++            panel2_impl::<false>(q, sa, rows, w, sw, lut_i8, lut_i8_hi, smul, k, ng, g, out, stride);
++        }
++    }
++
++    #[cfg(not(target_feature = "relaxed-simd"))]
++    #[allow(clippy::too_many_arguments)]
++    unsafe fn panel2_impl<const NATIVE: bool>(
++        q: *const i8,
++        sa: *const f32,
++        rows: usize,
++        w: *const u8,
++        sw: *const u16,
++        lut_i8: &[i8; 16],
++        lut_i8_hi: &[i8; 16],
++        smul: f32,
++        k: usize,
++        ng: usize,
++        g: usize,
++        out: *mut f32,
++        stride: usize,
++    ) {
+         let lut_lo = v128_load(lut_i8.as_ptr() as *const v128);
+         let lut_hi = v128_load(lut_i8_hi.as_ptr() as *const v128);
+         let m0f = i8x16_splat(0x0F);
+@@ -7524,14 +7590,14 @@
+                                 let x1 = i16x8_extend_low_i8x16(v128_load32_splat(qp1.add(kk + $off) as *const u32));
+                                 let x2 = i16x8_extend_low_i8x16(v128_load32_splat(qp2.add(kk + $off) as *const u32));
+                                 let x3 = i16x8_extend_low_i8x16(v128_load32_splat(qp3.add(kk + $off) as *const u32));
+-                                a0_01 = i32x4_add(a0_01, i32x4_dot_i16x8(x0, wl));
+-                                a0_23 = i32x4_add(a0_23, i32x4_dot_i16x8(x0, wh));
+-                                a1_01 = i32x4_add(a1_01, i32x4_dot_i16x8(x1, wl));
+-                                a1_23 = i32x4_add(a1_23, i32x4_dot_i16x8(x1, wh));
+-                                a2_01 = i32x4_add(a2_01, i32x4_dot_i16x8(x2, wl));
+-                                a2_23 = i32x4_add(a2_23, i32x4_dot_i16x8(x2, wh));
+-                                a3_01 = i32x4_add(a3_01, i32x4_dot_i16x8(x3, wl));
+-                                a3_23 = i32x4_add(a3_23, i32x4_dot_i16x8(x3, wh));
++                                a0_01 = i32x4_add(a0_01, dot::<NATIVE>(x0, wl));
++                                a0_23 = i32x4_add(a0_23, dot::<NATIVE>(x0, wh));
++                                a1_01 = i32x4_add(a1_01, dot::<NATIVE>(x1, wl));
++                                a1_23 = i32x4_add(a1_23, dot::<NATIVE>(x1, wh));
++                                a2_01 = i32x4_add(a2_01, dot::<NATIVE>(x2, wl));
++                                a2_23 = i32x4_add(a2_23, dot::<NATIVE>(x2, wh));
++                                a3_01 = i32x4_add(a3_01, dot::<NATIVE>(x3, wl));
++                                a3_23 = i32x4_add(a3_23, dot::<NATIVE>(x3, wh));
+                             }};
+                         }
+                         step_q2_r4!(lut_lo, vl, 0);
+@@ -7581,14 +7647,14 @@
+                             let w1h = i16x8_extend_high_i8x16(w1);
+                             let x0 = i16x8_extend_low_i8x16(v128_load32_splat(qp0.add(kk + $off) as *const u32));
+                             let x1 = i16x8_extend_low_i8x16(v128_load32_splat(qp1.add(kk + $off) as *const u32));
+-                            a0_01 = i32x4_add(a0_01, i32x4_dot_i16x8(x0, w0l));
+-                            a0_23 = i32x4_add(a0_23, i32x4_dot_i16x8(x0, w0h));
+-                            a0_45 = i32x4_add(a0_45, i32x4_dot_i16x8(x0, w1l));
+-                            a0_67 = i32x4_add(a0_67, i32x4_dot_i16x8(x0, w1h));
+-                            a1_01 = i32x4_add(a1_01, i32x4_dot_i16x8(x1, w0l));
+-                            a1_23 = i32x4_add(a1_23, i32x4_dot_i16x8(x1, w0h));
+-                            a1_45 = i32x4_add(a1_45, i32x4_dot_i16x8(x1, w1l));
+-                            a1_67 = i32x4_add(a1_67, i32x4_dot_i16x8(x1, w1h));
++                            a0_01 = i32x4_add(a0_01, dot::<NATIVE>(x0, w0l));
++                            a0_23 = i32x4_add(a0_23, dot::<NATIVE>(x0, w0h));
++                            a0_45 = i32x4_add(a0_45, dot::<NATIVE>(x0, w1l));
++                            a0_67 = i32x4_add(a0_67, dot::<NATIVE>(x0, w1h));
++                            a1_01 = i32x4_add(a1_01, dot::<NATIVE>(x1, w0l));
++                            a1_23 = i32x4_add(a1_23, dot::<NATIVE>(x1, w0h));
++                            a1_45 = i32x4_add(a1_45, dot::<NATIVE>(x1, w1l));
++                            a1_67 = i32x4_add(a1_67, dot::<NATIVE>(x1, w1h));
+                         }};
+                     }
+                     step_q2_r2!(lut_lo, v0l, v1l, 0);
+@@ -7632,10 +7698,10 @@
+                             let w0 = i8x16_swizzle($lut, $idx0);
+                             let w1 = i8x16_swizzle($lut, $idx1);
+                             let x0 = i16x8_extend_low_i8x16(v128_load32_splat(qp0.add(kk + $off) as *const u32));
+-                            a0_01 = i32x4_add(a0_01, i32x4_dot_i16x8(x0, i16x8_extend_low_i8x16(w0)));
+-                            a0_23 = i32x4_add(a0_23, i32x4_dot_i16x8(x0, i16x8_extend_high_i8x16(w0)));
+-                            a0_45 = i32x4_add(a0_45, i32x4_dot_i16x8(x0, i16x8_extend_low_i8x16(w1)));
+-                            a0_67 = i32x4_add(a0_67, i32x4_dot_i16x8(x0, i16x8_extend_high_i8x16(w1)));
++                            a0_01 = i32x4_add(a0_01, dot::<NATIVE>(x0, i16x8_extend_low_i8x16(w0)));
++                            a0_23 = i32x4_add(a0_23, dot::<NATIVE>(x0, i16x8_extend_high_i8x16(w0)));
++                            a0_45 = i32x4_add(a0_45, dot::<NATIVE>(x0, i16x8_extend_low_i8x16(w1)));
++                            a0_67 = i32x4_add(a0_67, dot::<NATIVE>(x0, i16x8_extend_high_i8x16(w1)));
+                         }};
+                     }
+                     step_q2_r1!(lut_lo, v0l, v1l, 0);
+@@ -7658,6 +7724,26 @@
+     /// Quant8 8-output panel kernel (`DepthLoRA`, bit-exact `i32x4_dot_i16x8`).
+     #[allow(clippy::too_many_arguments)]
+     pub unsafe fn panel8(
++        q: *const i8,
++        sa: *const f32,
++        rows: usize,
++        w: *const u8,
++        sw: *const u16,
++        k: usize,
++        ng: usize,
++        g: usize,
++        out: *mut f32,
++        stride: usize,
++    ) {
++        if DOT_OK.with(|ok| *ok) {
++            panel8_impl::<true>(q, sa, rows, w, sw, k, ng, g, out, stride);
++        } else {
++            panel8_impl::<false>(q, sa, rows, w, sw, k, ng, g, out, stride);
++        }
++    }
++
++    #[allow(clippy::too_many_arguments)]
++    unsafe fn panel8_impl<const NATIVE: bool>(
+         q: *const i8,
+         sa: *const f32,
+         rows: usize,
+@@ -7683,10 +7769,10 @@
+                     let v0 = v128_load(wp as *const v128);
+                     let vec1 = v128_load(wp.add(16) as *const v128);
+                     let x = i16x8_extend_low_i8x16(v128_load32_splat(qp.add(kk) as *const u32));
+-                    a01 = i32x4_add(a01, i32x4_dot_i16x8(x, i16x8_extend_low_i8x16(v0)));
+-                    a23 = i32x4_add(a23, i32x4_dot_i16x8(x, i16x8_extend_high_i8x16(v0)));
+-                    a45 = i32x4_add(a45, i32x4_dot_i16x8(x, i16x8_extend_low_i8x16(vec1)));
+-                    a67 = i32x4_add(a67, i32x4_dot_i16x8(x, i16x8_extend_high_i8x16(vec1)));
++                    a01 = i32x4_add(a01, dot::<NATIVE>(x, i16x8_extend_low_i8x16(v0)));
++                    a23 = i32x4_add(a23, dot::<NATIVE>(x, i16x8_extend_high_i8x16(v0)));
++                    a45 = i32x4_add(a45, dot::<NATIVE>(x, i16x8_extend_low_i8x16(vec1)));
++                    a67 = i32x4_add(a67, dot::<NATIVE>(x, i16x8_extend_high_i8x16(vec1)));
+                     kk += 4;
+                 }
+                 let d0 = i32x4_add(i32x4_shuffle::<0, 2, 4, 6>(a01, a23), i32x4_shuffle::<1, 3, 5, 7>(a01, a23));

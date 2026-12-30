@@ -59,8 +59,8 @@
 	<div id="interm" class="output"></div>
 	<div id="output" class="output"></div>
 	<div id="status" style="display:none;"></div>
-	<script src="translation-providers.js"></script>
-	<script src="overlay-translation.js"></script>
+	<script src="translation-providers.js?ver=36"></script>
+	<script src="overlay-translation.js?ver=36"></script>
 	<script>
 	
 	(function (w) {
@@ -733,10 +733,13 @@
 		
 			tts.speak(data.final);
 		
+			const finalMarkup = label+"<span>"+sanitize(data.final)+"</span><br/>";
 			if (clearOnNew || data.c){
-				document.getElementById("output").innerHTML = label+"<span>"+sanitize(data.final)+"</span><br/>";
+				document.getElementById("output").innerHTML = finalMarkup;
+			} else if (translateCaption && urlParams.get('tprovider') === 'tinytranslate' && !urlParams.has('forcelocal')) {
+				document.getElementById("output").insertAdjacentHTML("beforeend", finalMarkup);
 			} else {
-				document.getElementById("output").innerHTML += label+"<span>"+sanitize(data.final)+"</span><br/>";
+				document.getElementById("output").innerHTML += finalMarkup;
 			} 
 			document.getElementById("interm").innerHTML="";
 		}

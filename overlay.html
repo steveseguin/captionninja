@@ -92,8 +92,8 @@
 		</dialog>
 	</template>
 	<script src="tts-integration.js"></script>
-	<script src="translation-providers.js"></script>
-	<script src="overlay-translation.js"></script>
+	<script src="translation-providers.js?ver=36"></script>
+	<script src="overlay-translation.js?ver=36"></script>
 	<script>
 	
 	(function (w) {
@@ -1007,6 +1007,8 @@
 				const finalMarkup = buildLineMarkup(data.final, data.originalFinal || data.originalInterm);
 				if (clearOnNew || data.c){
 					document.getElementById("output").innerHTML = finalMarkup;
+				} else if (translateCaption && urlParams.get('tprovider') === 'tinytranslate' && !urlParams.has('forcelocal')) {
+					document.getElementById("output").insertAdjacentHTML("beforeend", finalMarkup);
 				} else {
 					document.getElementById("output").innerHTML += finalMarkup;
 				}

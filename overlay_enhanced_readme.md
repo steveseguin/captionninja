@@ -1,6 +1,10 @@
 # Enhanced Overlay with Multi-Provider Translation Support
 
-This enhanced overlay supports local Mozilla Bergamot translation plus remote providers (Google, OpenAI-compatible endpoints, and Anthropic) while maintaining backward compatibility with existing URLs.
+The standard and enhanced overlays support local translation with Mozilla Bergamot or TinyTranslate and remote translation with Google, OpenAI-compatible endpoints and Anthropic.
+
+For on-device speech recognition, add `&tinyasr` to the capture URL, for example `index.html?room=abc123&lang=en-US&tinyasr`. TinyASR decides when a sentence ends, so it ignores `autofinal` and `autosplit`. The room relay still carries the captions.
+
+For direct local translation, use `overlay.html?room=abc123&translate=ja&tprovider=tinytranslate`. The overlay uses the language sent by capture. Set `&fromlang=en` to preload an English source or supply a language for captions without one.
 
 ## Features
 
@@ -17,10 +21,10 @@ This enhanced overlay supports local Mozilla Bergamot translation plus remote pr
 ### 3. Auto-Detect Source Language
 - Add `fromlang=auto` or `autodetect` to enable auto-detection.
 - Auto-detect requires a remote provider.
-- Local Bergamot translation does not support auto-detect.
+- Bergamot and TinyTranslate need a known source language.
 
 ### 4. Additional Translation Parameters
-- `tprovider=google|openai|anthropic|ollama|local`
+- `tprovider=google|openai|anthropic|ollama|local|tinytranslate`
 - `turl=https://your-endpoint.example` (custom base URL for remote providers)
 - `tmodel=MODEL_NAME` (model id for OpenAI-compatible/Anthropic providers)
 - `tkey=API_KEY` or `translatekey=API_KEY`
@@ -85,8 +89,8 @@ All existing URLs continue to work:
 ## Translation Priority
 
 1. If `forcelocal=1` -> use local Bergamot.
-2. Else if remote provider is configured (`googlekey` or `tprovider`) -> use remote provider.
-3. Else -> use local Bergamot.
+2. Use the selected `tprovider` if present. `tinytranslate` runs locally and `local` selects Bergamot.
+3. Otherwise use Google with a Google key, an OpenAI-compatible endpoint with `turl`, or Bergamot by default.
 
 ## Notes
 
