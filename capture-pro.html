@@ -433,7 +433,10 @@
   // Controls
   document.getElementById('btnToggle').addEventListener('click', function(){
     if (!isRunning || isPaused) {
-      if (!startEpoch) { startEpoch = Date.now(); saveKey = 'transcription_'+roomID+'_'+startEpoch; }
+      if (!startEpoch) {
+        startEpoch = Date.now(); saveKey = 'transcription_'+roomID+'_'+startEpoch;
+        dismissCaptureRecovery();
+      }
       startRecognition(); this.textContent = 'Pause'; this.classList.remove('primary');
     } else {
       isPaused = true; isRunning = false;
@@ -450,6 +453,7 @@
     silenceTimer = null;
     agg.open = false; agg.startMs = null; agg.lastMs = null; agg.text = '';
     cues = []; chapters = []; elFinal.innerHTML=''; elInterm.textContent=''; lastStopMs=0; localStorage.removeItem(saveKey);
+    dismissCaptureRecovery();
   });
   document.getElementById('btnDownload').addEventListener('click', function(){ flushSegment(); download('transcription_'+roomID+'_'+(startEpoch||Date.now())+'.srt', buildSrt()); });
   document.getElementById('btnMark').addEventListener('click', function(){ var now = Date.now(); if (!startEpoch) return; var rel = now - startEpoch; chapters.push({ ms: rel, label: 'Chapter '+(chapters.length+1) }); });
@@ -469,13 +473,64 @@
   // On unload, flush
   window.addEventListener('beforeunload', function(){ try { flushSegment(); } catch(e){} });
 
-  // Recover snapshot button if exists
+  function readSavedCapture(key, roomPrefix) {
+    if (!key.startsWith(roomPrefix)) return null;
+    var suffix = key.slice(roomPrefix.length);
+    if (!/^\d+$/.test(suffix) || !Number.isSafeInteger(Number(suffix))) return null;
+    try {
+      var raw = localStorage.getItem(key);
+      if (raw === null) return null;
+      var data = JSON.parse(raw);
+      if (!data || !Array.isArray(data.cues) || !data.cues.length || !data.cues.every(cue =>
+        cue && typeof cue.text === 'string' && cue.text.trim() &&
+        Number.isFinite(cue.startMs) && Number.isFinite(cue.endMs) &&
+        cue.startMs >= 0 && cue.endMs >= cue.startMs)) return null;
+      var savedAt = Number.isFinite(data.ts) && data.ts > 0 ? data.ts : Number(suffix);
+      return { key: key, raw: raw, savedAt: savedAt, startedAt: Number(suffix), cues: data.cues };
+    } catch(e) { return null; }
+  }
+
+  function latestSavedCapture() {
+    var prefix = 'transcription_' + roomID + '_';
+    var latest = null;
+    try {
+      Object.keys(localStorage).forEach(key => {
+        var candidate = readSavedCapture(key, prefix);
+        if (candidate && (!latest || candidate.savedAt > latest.savedAt ||
+            (candidate.savedAt === latest.savedAt && candidate.startedAt > latest.startedAt))) latest = candidate;
+      });
+    } catch(e) {}
+    return latest;
+  }
+
+  function dismissCaptureRecovery() {
+    var btn = document.getElementById('btnRecoverCapture');
+    if (btn) btn.remove();
+  }
+
   (function showRecovery(){
-    var keys = Object.keys(localStorage).filter(k => k.startsWith('transcription_'+roomID+'_'));
-    if (!keys.length) return;
-    var k = keys.sort().pop();
-    var btn = document.createElement('button'); btn.textContent = 'Recover last session';
-    btn.addEventListener('click', function(){ try { var data = JSON.parse(localStorage.getItem(k)); if (data && data.cues) { cues = data.cues; startEpoch = Date.now(); saveKey = k; lastStopMs = cues.length? cues[cues.length-1].endMs : 0; elFinal.innerHTML=''; for (var i=0;i<cues.length;i++){ elFinal.innerHTML += (elSpeaker.checked? '&gt;&gt; ' : '') + renderCaptionHtml(cues[i].text, parseInt(elLineLen.value||'42')) + '<br /><br />'; } } } catch(e){} this.remove(); });
+    var saved = latestSavedCapture();
+    if (!saved) return;
+    var btn = document.createElement('button');
+    btn.id = 'btnRecoverCapture';
+    btn.textContent = 'Recover saved transcript (' + saved.cues.length + (saved.cues.length === 1 ? ' cue)' : ' cues)');
+    btn.title = 'Saved ' + new Date(saved.savedAt).toLocaleString();
+    btn.addEventListener('click', function(){
+      // This prompt is for one saved snapshot. Never replace a capture already underway
+      // or restore a snapshot another tab has changed or cleared since it was offered.
+      if (startEpoch || isRunning || agg.open || cues.length) return;
+      try {
+        if (localStorage.getItem(saved.key) !== saved.raw) return;
+        cues = saved.cues;
+        saveKey = saved.key;
+        startEpoch = Date.now();
+        lastStopMs = cues[cues.length - 1].endMs;
+        elFinal.innerHTML = '';
+        for (var i=0;i<cues.length;i++) {
+          elFinal.innerHTML += (elSpeaker.checked? '&gt;&gt; ' : '') + renderCaptionHtml(cues[i].text, parseInt(elLineLen.value||'42')) + '<br /><br />';
+        }
+      } catch(e) {} finally { this.remove(); }
+    });
     document.querySelector('.toolbar').appendChild(btn);
   })();
 
