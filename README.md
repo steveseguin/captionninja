@@ -526,9 +526,9 @@ Alternatively, use the "Download transcription" button that appears during sessi
 - [Capture Pro](https://caption.ninja/capture-pro) uses browser speech recognition and adds export and editing options.
   - Pause-based segmentation (configurable threshold) for cleaner SRT cues
   - Smarter line wrapping for SRT/WebVTT
-  - One-click downloads: SRT, WebVTT, Plain Text
+  - Format selector: SRT (default), WebVTT, or plain text
   - Autosave + recovery of last session
-  - Keyboard shortcuts: Space (pause/resume), Ctrl+S (download SRT), Ctrl+L (copy overlay URL), M (chapter mark)
+  - Keyboard shortcuts: Space (pause/resume), Ctrl+S (download captions in the selected format), Ctrl+L (copy overlay URL), M (chapter mark)
   - Status indicators for recognition and overlay connection
   - Overlay link helper with one-click copy
   - Optional profanity masking
