@@ -475,7 +475,24 @@
     if (!keys.length) return;
     var k = keys.sort().pop();
     var btn = document.createElement('button'); btn.textContent = 'Recover last session';
-    btn.addEventListener('click', function(){ try { var data = JSON.parse(localStorage.getItem(k)); if (data && data.cues) { cues = data.cues; startEpoch = Date.now(); saveKey = k; lastStopMs = cues.length? cues[cues.length-1].endMs : 0; elFinal.innerHTML=''; for (var i=0;i<cues.length;i++){ elFinal.innerHTML += (elSpeaker.checked? '&gt;&gt; ' : '') + renderCaptionHtml(cues[i].text, parseInt(elLineLen.value||'42')) + '<br /><br />'; } } } catch(e){} this.remove(); });
+    btn.addEventListener('click', function(){
+      try {
+        var data = JSON.parse(localStorage.getItem(k));
+        if (data && Array.isArray(data.cues)) {
+          cues = data.cues;
+          saveKey = k;
+          // Older snapshots may already contain out-of-order cues. Keep them as saved,
+          // but put new captions after the furthest saved end.
+          lastStopMs = cues.reduce((end, cue) => Number.isFinite(cue?.endMs) ? Math.max(end, cue.endMs) : end, 0);
+          startEpoch = Date.now() - lastStopMs;
+          elFinal.innerHTML = '';
+          for (var i=0;i<cues.length;i++){
+            elFinal.innerHTML += (elSpeaker.checked? '&gt;&gt; ' : '') + renderCaptionHtml(cues[i].text, parseInt(elLineLen.value||'42')) + '<br /><br />';
+          }
+        }
+      } catch(e){}
+      this.remove();
+    });
     document.querySelector('.toolbar').appendChild(btn);
   })();
 
