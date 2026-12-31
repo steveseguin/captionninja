@@ -285,9 +285,10 @@
   }
 
   function formatSrtTime(ms) {
-    var d = new Date(ms);
-    var s = d.toISOString().replace('.', ',').replace('1970-01-01T','');
-    return s.substring(0, s.length-1);
+    var elapsed = Math.max(0, Math.trunc(ms));
+    var seconds = Math.floor(elapsed / 1000);
+    return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+      .map(value => String(value).padStart(2, '0')).join(':') + ',' + String(elapsed % 1000).padStart(3, '0');
   }
   function wrapLines(text, maxLen) {
     var words = text.split(/\s+/); var lines = []; var cur = '';
