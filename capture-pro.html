@@ -29,10 +29,10 @@
     body {
       margin: 0; background: var(--bg); color: var(--text);
       font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
-      display: grid; grid-template-rows: auto 1fr auto; gap: 10px;
+      display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; gap: 10px;
     }
     .toolbar {
-      display: flex; gap: 8px; align-items: center; padding: 10px; background: var(--panel);
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px; background: var(--panel);
       position: sticky; top: 0; z-index: 10; border-bottom: 1px solid #202532;
     }
     .spacer { flex: 1; }
@@ -48,7 +48,7 @@
     button.ghost { background: transparent; border-color: #384252; color: var(--muted); }
     button.danger { background: var(--danger); border-color: var(--danger); color: white; }
     button[disabled] { opacity: .6; cursor: not-allowed; }
-    .output-wrap { padding: 10px; display: grid; grid-template-columns: 1fr; gap: 10px; }
+    .output-wrap { padding: 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
     .panel { background: var(--panel); border: 1px solid #202532; border-radius: var(--radius); padding: 10px; }
     .viewer { font-family: Cousine, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; }
     .final { font-size: 24px; line-height: 1.2; word-break: break-word; }
@@ -56,19 +56,20 @@
     .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     .settings { display: none; }
     .settings.open { display: block; }
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     label.row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; color: var(--muted); }
     input[type="number"], input[type="text"] { background: #232a36; color: var(--text); border: 1px solid #2d3543; border-radius: 6px; padding: 6px 8px; width: 100%; }
     .footer { padding: 10px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+    .controls, .viewer, .settings, .footer { overflow-wrap: anywhere; }
+    .controls > div, .controls > div > div, label.row input { min-width: 0; max-width: 100%; }
     @media (max-width: 960px) {
-      .toolbar { flex-wrap: wrap; }
-      .output-wrap { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
-      .controls, .viewer { overflow-wrap: anywhere; }
+      .output-wrap { grid-template-rows: auto 1fr; }
     }
     @media (max-width: 600px) {
       .toolbar { position: static; gap: 6px; }
       .toolbar button { padding: 8px; }
-      .grid-2 { grid-template-columns: 1fr; }
+      .grid-2 { grid-template-columns: minmax(0, 1fr); }
+      label.row { flex-wrap: wrap; }
       label.row input[type="number"] { width: 6em; }
     }
   </style>
