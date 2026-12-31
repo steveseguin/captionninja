@@ -141,7 +141,8 @@
         if (socket !== current) return;
         connected = false; clearTimeout(deadline);
         if (manual) return;
-        if (event.code === 1008) { status('denied'); return; }
+        // A delayed handshake is transient; other policy closes still stop retries.
+        if (event.code === 1008 && event.reason !== 'Join timeout') { status('denied'); return; }
         status('reconnecting');
         retry = setTimeout(connect, Math.min(10000, 500 * 2 ** Math.min(retries++, 5)));
       };
