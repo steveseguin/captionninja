@@ -1973,7 +1973,8 @@ function publishFinalSource(sourceText) {
 	}
 
 	second_transcription = last_transcription;
-	last_transcription = sourceText + ". ";
+	// Browsers may already punctuate the final
+	last_transcription = sourceText + (/\p{Sentence_Terminal}$/u.test(sourceText) ? " " : ". ");
 	lastPublishedFinalSource = sourceText;
 	lastPublishedFinalAt = Date.now();
 }
