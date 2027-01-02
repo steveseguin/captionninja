@@ -1902,19 +1902,23 @@ if (urlParams.has("stallrestart")) {
 		recognitionStallMs = 30000;
 	}
 }
-var defaultFinalCoalesceMs = /Android/i.test(navigator.userAgent || "") ? 900 : 0;
-var finalCoalesceMs = defaultFinalCoalesceMs;
+var finalCoalesceMs = 0;
 if (urlParams.has("finaldebounce")) {
 	finalCoalesceMs = parseInt(urlParams.get("finaldebounce"), 10);
 	if (isNaN(finalCoalesceMs) || finalCoalesceMs < 0) {
-		finalCoalesceMs = defaultFinalCoalesceMs;
+		finalCoalesceMs = 0;
 	}
 } else if (urlParams.has("finalcoalesce")) {
 	finalCoalesceMs = parseInt(urlParams.get("finalcoalesce"), 10);
 	if (isNaN(finalCoalesceMs) || finalCoalesceMs < 0) {
-		finalCoalesceMs = defaultFinalCoalesceMs;
+		finalCoalesceMs = 0;
 	}
 }
+// Without &finaldebounce, merge finals once the browser is seen extending the previous one
+var growingFinalCoalesceMs = 900;
+var detectGrowingFinals = !urlParams.has("finaldebounce") && !urlParams.has("finalcoalesce");
+var lastPublishedFinalSource = "";
+var lastPublishedFinalAt = 0;
 var pendingFinalSource = "";
 var pendingFinalTimer = null;
 if (!tinyASR && !tinyTranslate) setup();
@@ -1970,6 +1974,8 @@ function publishFinalSource(sourceText) {
 
 	second_transcription = last_transcription;
 	last_transcription = sourceText + ". ";
+	lastPublishedFinalSource = sourceText;
+	lastPublishedFinalAt = Date.now();
 }
 
 function flushPendingFinalSource() {
@@ -1983,6 +1989,14 @@ function scheduleFinalSource(sourceText) {
 	sourceText = (sourceText || "").trim();
 	if (!sourceText) {
 		return;
+	}
+
+	if (detectGrowingFinals && !finalCoalesceMs &&
+		Date.now() - lastPublishedFinalAt < growingFinalCoalesceMs &&
+		normalizeFinalForCompare(sourceText) !== normalizeFinalForCompare(lastPublishedFinalSource) &&
+		isProgressiveFinalText(lastPublishedFinalSource, sourceText)) {
+		finalCoalesceMs = growingFinalCoalesceMs;
+		console.log("Growing final results detected; merging finals within " + finalCoalesceMs + "ms");
 	}
 
 	if (!finalCoalesceMs) {
